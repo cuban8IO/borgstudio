@@ -107,7 +107,8 @@ public partial class MainViewModel
     [RelayCommand(CanExecute = nameof(CanAddJob))]
     private async Task NewJobAsync()
     {
-        var editor = new BackupJobEditorViewModel(SelectedRepository!.Config, Borg, _services.Dialogs, drives: SourceDriveLocator.For(_services));
+        var editor = new BackupJobEditorViewModel(SelectedRepository!.Config, Borg, _services.Dialogs, drives: SourceDriveLocator.For(_services),
+            jobs: _jobs);
         await _services.Dialogs.ShowBackupJobEditorAsync(editor);
         if (editor.Result is not { } job)
             return;
@@ -125,7 +126,7 @@ public partial class MainViewModel
     private async Task EditJobAsync()
     {
         var editor = new BackupJobEditorViewModel(SelectedRepository!.Config, Borg, _services.Dialogs, SelectedJob!.Job,
-            SourceDriveLocator.For(_services));
+            SourceDriveLocator.For(_services), _jobs);
         await _services.Dialogs.ShowBackupJobEditorAsync(editor);
         if (editor.Result is not { } job)
             return;

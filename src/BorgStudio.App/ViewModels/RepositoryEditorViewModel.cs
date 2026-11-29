@@ -56,7 +56,13 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
         _borg = borg;
         _existing = existing;
         _otherRepositories = otherRepositories ?? [];
-        CheckSchedules.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasCheckSchedules));
+        CheckSchedules.CollectionChanged += (_, args) =>
+        {
+            OnPropertyChanged(nameof(HasCheckSchedules));
+            foreach (var added in args.NewItems?.OfType<ScheduleItemViewModel>() ?? [])
+                added.Changed += (_, _) => RefreshCheckConflicts();
+            RefreshCheckConflicts();
+        };
         _id = existing?.Id ?? Guid.NewGuid();
         _passphrases = new PassphraseStore(services);
         Dialogs = services.Dialogs;
@@ -532,6 +538,24 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
     public ObservableCollection<ScheduleItemViewModel> CheckSchedules { get; } = [];
 
     public bool HasCheckSchedules => CheckSchedules.Count > 0;
+
+    /// <summary>Jobs of the repository whose schedules start together with the checks; <c>null</c> if none (or a new repository).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCheckConflict))]
+    public partial string? CheckConflictText { get; private set; }
+
+    public bool HasCheckConflict => CheckConflictText is not null;
+
+    private void RefreshCheckConflicts()
+    {
+        if (_existing is null)
+            return;
+        var jobs = _services.Jobs.Load().Where(job => job.RepositoryId == _existing.Id).ToList();
+        CheckConflictText = BorgTexts.ScheduleConflicts([.. jobs
+            .Select(job => ScheduleConflicts.FirstShared(CheckSchedules.Select(schedule => schedule.ToSchedule()), job.Schedules, DateTime.Now)
+                is { } at ? new ScheduleConflict(job.Name, at) : null)
+            .OfType<ScheduleConflict>()]);
+    }
 
     [ObservableProperty]
     public partial bool CheckCatchUp { get; set; } = true;

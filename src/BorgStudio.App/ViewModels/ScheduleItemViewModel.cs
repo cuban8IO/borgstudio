@@ -28,7 +28,13 @@ public sealed partial class ScheduleItemViewModel : ObservableObject
         SelectedWeek = WeekOptions.FirstOrDefault(option => option.Value == schedule.Week) ?? WeekOptions[0];
         SelectedWeekday = WeekdayOptions.First(option => option.Value == schedule.Weekday);
         SelectedDayOfMonth = DayOfMonthOptions.FirstOrDefault(option => option.Value == schedule.DayOfMonth) ?? DayOfMonthOptions[0];
+        PropertyChanged += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
+        foreach (var day in Days)
+            day.PropertyChanged += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>Anything about the schedule changed (kind, time, a day ticked …).</summary>
+    public event EventHandler? Changed;
 
     private static IEnumerable<DayOfWeek> WeekOrder => Enumerable.Range(1, 7).Select(offset => (DayOfWeek)(offset % 7));
 

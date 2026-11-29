@@ -225,6 +225,20 @@ internal static class BorgTexts
     private static string Month(DateTimeOffset date) => date.ToLocalTime().ToString("MMM yyyy", CultureInfo.CurrentCulture);
 
     /// <summary>"512 B", "3,4 MB", "1,25 GB" (binary units, current culture).</summary>
+    /// <summary>
+    /// "Starts at the same time as the job "Documents" (e.g. 29.11. 00:15) …"; <c>null</c> without conflicts.
+    /// </summary>
+    public static string? ScheduleConflicts(IReadOnlyList<Core.Backups.ScheduleConflict> conflicts)
+    {
+        if (conflicts.Count == 0)
+            return null;
+        var others = string.Join(", ", conflicts.Select(conflict => conflict.IsCheck
+            ? Strings.ScheduleConflictCheck
+            : Format(Strings.ScheduleConflictJob, conflict.JobName!)));
+        var first = conflicts.Min(conflict => conflict.At);
+        return Format(Strings.ScheduleConflict, others, first.ToString("g", CultureInfo.CurrentCulture));
+    }
+
     public static string Size(long bytes)
     {
         string[] units = ["B", "KB", "MB", "GB", "TB", "PB"];

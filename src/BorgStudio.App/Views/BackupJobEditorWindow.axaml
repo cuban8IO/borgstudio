@@ -135,6 +135,8 @@
                     </CheckBox>
                     <TextBlock Text="{x:Static res:Strings.JobEditorSchedulesHint}" FontSize="12" Opacity="0.7" TextWrapping="Wrap"
                                IsVisible="{Binding HasSchedules}" />
+                    <TextBlock Text="{Binding ScheduleConflictText}" IsVisible="{Binding HasScheduleConflict}" TextWrapping="Wrap"
+                               FontSize="12" Foreground="{DynamicResource WarningBorder}" />
                     <StackPanel Spacing="4" IsVisible="{Binding HasSchedules}" Margin="0,6,0,0">
                         <TextBlock Text="{x:Static res:Strings.JobEditorConditions}" />
                         <CheckBox IsChecked="{Binding NotOnBattery}" Content="{x:Static res:Strings.JobEditorNotOnBattery}" />

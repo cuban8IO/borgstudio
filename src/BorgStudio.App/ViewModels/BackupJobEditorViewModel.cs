@@ -24,10 +24,12 @@ public sealed partial class BackupJobEditorViewModel : ViewModelBase
     private readonly BorgInstallation? _borg;
     private readonly BackupJob? _existing;
 
+    /// <param name="jobs">All jobs (for the hint when schedules of the repository start together).</param>
     public BackupJobEditorViewModel(RepositoryConfig repository, BorgInstallation? borg, IDialogService dialogs, BackupJob? existing = null,
-        SourceDriveLocator? drives = null)
+        SourceDriveLocator? drives = null, IReadOnlyList<BackupJob>? jobs = null)
     {
         _repository = repository;
+        _jobs = jobs ?? [];
         _borg = borg;
         _existing = existing;
         _drives = drives;
@@ -83,7 +85,16 @@ public sealed partial class BackupJobEditorViewModel : ViewModelBase
         HookContinueOnFailure = job.Hooks.ContinueOnBeforeFailure;
         HookAfterAlways = job.Hooks.AfterAlways;
         RestoreTestFiles = job.RestoreTestFiles;
-        Schedules.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasSchedules));
+        Schedules.CollectionChanged += (_, args) =>
+        {
+            OnPropertyChanged(nameof(HasSchedules));
+            foreach (var added in args.NewItems?.OfType<ScheduleItemViewModel>() ?? [])
+                added.Changed += (_, _) => RefreshScheduleConflicts();
+            RefreshScheduleConflicts();
+        };
+        foreach (var schedule in Schedules)
+            schedule.Changed += (_, _) => RefreshScheduleConflicts();
+        RefreshScheduleConflicts();
 
         Sources.CollectionChanged += (_, _) => Refresh();
         ExcludedFolders.CollectionChanged += (_, _) => Refresh();
@@ -418,7 +429,23 @@ public sealed partial class BackupJobEditorViewModel : ViewModelBase
             ExcludedFolders.Remove(remove);
     }
 
+    private readonly IReadOnlyList<BackupJob> _jobs;
+
     // --- Schedules ---
+
+    /// <summary>
+    /// Other scheduled runs of the repository that start at the same time (its other jobs, its checks); <c>null</c> if
+    /// none. Only one run can work on a repository: a scheduled backup that finds it busy fails.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasScheduleConflict))]
+    public partial string? ScheduleConflictText { get; private set; }
+
+    public bool HasScheduleConflict => ScheduleConflictText is not null;
+
+    private void RefreshScheduleConflicts() =>
+        ScheduleConflictText = BorgTexts.ScheduleConflicts(ScheduleConflicts.Find(Schedules.Select(schedule => schedule.ToSchedule()), _repository.Id,
+            _existing?.Id, _jobs, _repository.Check, DateTime.Now));
 
     public ObservableCollection<ScheduleItemViewModel> Schedules { get; } = [];
 
