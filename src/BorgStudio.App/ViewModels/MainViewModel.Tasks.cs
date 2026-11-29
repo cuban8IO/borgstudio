@@ -1,7 +1,9 @@
 using System.Globalization;
 using BorgStudio.App.Resources;
 using BorgStudio.Core.Backups;
+using BorgStudio.Core.Borg;
 using BorgStudio.Core.Progress;
+using CommunityToolkit.Mvvm.ComponentModel;
 
 namespace BorgStudio.App.ViewModels;
 
@@ -139,6 +141,18 @@ public partial class MainViewModel
 
     private IReadOnlyList<RunMarker> _otherRuns = [];
 
+    /// <summary>
+    /// Backups of other processes the window follows like its own runs: their progress comes with their markers. Keyed by
+    /// process and start, so a new run of the same job is a new one.
+    /// </summary>
+    private readonly Dictionary<(int Process, DateTimeOffset Started), ElsewhereRun> _elsewhereRuns = [];
+
+    private sealed record ElsewhereRun(RunMarker Marker, BackupRunViewModel Run);
+
+    /// <summary>Another process (the system's task scheduler) works on the repository now: borg would only wait for its lock.</summary>
+    private bool IsWorkedOnElsewhere(Guid repositoryId) =>
+        _otherRuns.Any(marker => marker.RepositoryId == repositoryId && marker.Waiting is null);
+
     /// <summary>Looks at the runs other BorgStudio processes left word of; called every few seconds.</summary>
     public void RefreshOtherRuns()
     {
@@ -151,18 +165,163 @@ public partial class MainViewModel
         {
             return;
         }
-        if (markers.SequenceEqual(_otherRuns))
-            return;
-        _otherRuns = markers;
-        Tasks.SetElsewhere(markers.Select(marker =>
+
+        // Backups that work (not wait) are followed with their progress; those that ended added an archive.
+        var followed = new HashSet<(int, DateTimeOffset)>();
+        foreach (var marker in markers)
+            if (Follow(marker) is { } key)
+                followed.Add(key);
+        foreach (var (key, ended) in _elsewhereRuns.Where(entry => !followed.Contains(entry.Key)).ToList())
         {
-            var title = BorgTexts.Format(marker.Kind == RunMarkerKind.Check ? Strings.TaskCheck : Strings.TaskBackup, marker.Name);
-            var status = marker.Waiting is { } waiting
-                ? BorgTexts.Format(Strings.TaskElsewhereWaiting, waiting)
-                : BorgTexts.Format(Strings.TaskElsewhere, marker.Started.ToLocalTime().ToString("t", CultureInfo.CurrentCulture));
-            var detail = marker.Kind == RunMarkerKind.Backup && marker.RepositoryId is { } repositoryId ? RepositoryName(repositoryId) : null;
-            return RunningTaskViewModel.Fixed(title, detail, RunningTaskState.Elsewhere, status,
-                show: marker.RepositoryId is { } shown ? () => ShowJob(shown, marker.JobId) : null);
-        }));
+            _elsewhereRuns.Remove(key);
+            OtherRunEnded(ended.Marker);
+        }
+
+        // The list changes only when runs come, go or start waiting – not with their progress.
+        var shown = markers.Select(marker => marker with { Progress = null }).ToList();
+        if (shown.SequenceEqual(_otherRuns))
+            return;
+        var repositories = _otherRuns.Concat(shown).Select(marker => marker.RepositoryId).OfType<Guid>().ToHashSet();
+        _otherRuns = shown;
+        Tasks.SetElsewhere(shown.Select(ElsewhereTask));
+        RefreshArchiveInProgress();
+        NotifyArchiveCommands();
+        // The shown repository is free again: its archives are checked now (borg would have waited for the other process).
+        if (SelectedRepository?.Config.Id is { } selected && repositories.Contains(selected) && !IsWorkedOnElsewhere(selected))
+            _ = EnsureArchivesAsync();
+    }
+
+    /// <summary>Follows a backup of another process; <c>null</c> if it is not one the window can follow (a check, a wait).</summary>
+    private (int, DateTimeOffset)? Follow(RunMarker marker)
+    {
+        if (marker is not { Kind: RunMarkerKind.Backup, Waiting: null, JobId: { } jobId }
+            || _jobs.FirstOrDefault(job => job.Id == jobId) is not { } job)
+            return null;
+        var key = (marker.ProcessId, marker.Started);
+        if (!_elsewhereRuns.TryGetValue(key, out var entry))
+        {
+            var created = new BackupRunViewModel(job, started: marker.Started);
+            // The total to expect, as for the window's own runs: what the last run read.
+            if (job.LastRun is { Outcome: BackupOutcome.Succeeded or BackupOutcome.Warnings, OriginalSize: > 0 } last)
+                created.SetEstimate(last.OriginalSize);
+            entry = new ElsewhereRun(marker, created);
+            _elsewhereRuns[key] = entry;
+        }
+        var run = entry.Run;
+        if (marker.Progress is { } progress)
+        {
+            var phase = Phase(progress.Phase);
+            if (phase == RunPhase.Backup)
+            {
+                if (run.Phase != RunPhase.Backup || run.OriginalSize != progress.OriginalSize || run.Files != progress.Files)
+                    run.Report(new BorgCreateProgress(progress.OriginalSize, 0, progress.DeduplicatedSize, progress.Files, progress.Path));
+            }
+            else
+            {
+                if (run.Phase != phase)
+                    run.StartPhase(phase, progress.PhaseExpected);
+                if (progress.PhaseFraction is { } fraction)
+                    run.ReportPhase(fraction);
+            }
+        }
+        run.Tick();
+        return key;
+    }
+
+    /// <summary>A backup of another process ended: its outcome is in the job's file, its archive in the repository.</summary>
+    private void OtherRunEnded(RunMarker marker)
+    {
+        if (marker.JobId is { } jobId && _services.Jobs.Load().FirstOrDefault(job => job.Id == jobId)?.LastRun is { } last)
+        {
+            var index = _jobs.FindIndex(job => job.Id == jobId);
+            if (index >= 0 && (_jobs[index].LastRun is not { } known || last.Started > known.Started))
+            {
+                _jobs[index] = _jobs[index] with { LastRun = last };
+                RefreshRepositoryJobs();
+            }
+        }
+        if (marker.RepositoryId is not { } repositoryId)
+            return;
+        ArchivesChanged(repositoryId);
+        RefreshChecks(repositoryId);
+        RefreshStorage(repositoryId);
+    }
+
+    /// <summary>A run of another process in the list: a followed backup with its progress, otherwise what it does.</summary>
+    private RunningTaskViewModel ElsewhereTask(RunMarker marker)
+    {
+        var title = BorgTexts.Format(marker.Kind == RunMarkerKind.Check ? Strings.TaskCheck : Strings.TaskBackup, marker.Name);
+        var since = BorgTexts.Format(Strings.TaskElsewhere, marker.Started.ToLocalTime().ToString("t", CultureInfo.CurrentCulture));
+        var detail = marker.Kind == RunMarkerKind.Backup && marker.RepositoryId is { } repositoryId ? RepositoryName(repositoryId) : null;
+        // A backup shows the archive it creates; a check its repository.
+        Action? show = marker.RepositoryId is not { } shown ? null
+            : marker.Kind == RunMarkerKind.Backup ? () => ShowArchives(shown)
+            : () => ShowJob(shown);
+        if (marker.Waiting is null && _elsewhereRuns.TryGetValue((marker.ProcessId, marker.Started), out var entry))
+        {
+            var run = entry.Run;
+            return new RunningTaskViewModel(title, detail, RunningTaskState.Elsewhere, () =>
+                {
+                    var phase = run.PhaseProgress;
+                    return run.IsBackupPhase
+                        ? new TaskProgress(true, run.IsIndeterminate ? null : run.Fraction, $"{since} · {run.RemainingText}", run.Remaining)
+                        : new TaskProgress(true, phase.IsIndeterminate ? null : phase.Fraction,
+                            phase.SummaryText.Length > 0 ? $"{since} · {run.StatusText} · {phase.SummaryText}" : $"{since} · {run.StatusText}",
+                            phase.Remaining);
+                },
+                show: show, sources: [run, run.PhaseProgress]);
+        }
+        var status = marker.Waiting is { } waiting ? BorgTexts.Format(Strings.TaskElsewhereWaiting, waiting) : since;
+        return RunningTaskViewModel.Fixed(title, detail, RunningTaskState.Elsewhere, status, show: show);
+    }
+
+    /// <summary>Shows a repository's archives (a backup of another process creates one there).</summary>
+    internal void ShowArchives(Guid repositoryId)
+    {
+        if (Repositories.FirstOrDefault(item => item.Config.Id == repositoryId) is not { } repository)
+            return;
+        SelectedRepository = repository;
+        SelectedDetailsTab = ArchivesTab;
+    }
+
+    // --- The archive being created in the shown repository ---
+
+    /// <summary>
+    /// The backup creating an archive in the shown repository now: the window's own, or one the system's task scheduler
+    /// runs; <c>null</c> if none.
+    /// </summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasArchiveInProgress))]
+    public partial BackupRunViewModel? ArchiveInProgress { get; private set; }
+
+    public bool HasArchiveInProgress => ArchiveInProgress is not null;
+
+    /// <summary>"Aufgabenplanung · läuft seit 00:15" for a run of the task scheduler; <c>null</c> for the window's own.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasArchiveInProgressSource))]
+    public partial string? ArchiveInProgressSource { get; private set; }
+
+    public bool HasArchiveInProgressSource => ArchiveInProgressSource is not null;
+
+    /// <summary>"Neues Archiv wird erstellt – Dokumente".</summary>
+    public string ArchiveInProgressTitle => ArchiveInProgress is { } run ? BorgTexts.Format(Strings.ArchiveInProgressTitle, run.JobName) : "";
+
+    partial void OnArchiveInProgressChanged(BackupRunViewModel? value) => OnPropertyChanged(nameof(ArchiveInProgressTitle));
+
+    private void RefreshArchiveInProgress()
+    {
+        var repositoryId = SelectedRepository?.Config.Id;
+        if (IsBackupRunning && CurrentBackup is { IsCleanupOnly: false, IsRestoreTestOnly: false } own
+            && _jobs.FirstOrDefault(job => job.Id == own.JobId)?.RepositoryId == repositoryId)
+        {
+            ArchiveInProgress = own;
+            ArchiveInProgressSource = null;
+            return;
+        }
+        var elsewhere = _elsewhereRuns.Values.Where(entry => entry.Marker.RepositoryId == repositoryId)
+            .OrderBy(entry => entry.Marker.Started).FirstOrDefault();
+        ArchiveInProgress = elsewhere?.Run;
+        ArchiveInProgressSource = elsewhere is null ? null
+            : BorgTexts.Format(Strings.TaskElsewhere, elsewhere.Marker.Started.ToLocalTime().ToString("t", CultureInfo.CurrentCulture));
     }
 }

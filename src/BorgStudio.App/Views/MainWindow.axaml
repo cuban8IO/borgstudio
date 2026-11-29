@@ -810,6 +810,47 @@
                             </WrapPanel>
 
                             <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,8">
+                                <!-- The archive a backup creates now (the window's own, or one of the task scheduler) -->
+                                <Border Classes="card" Margin="0,0,0,4" IsVisible="{Binding HasArchiveInProgress}">
+                                    <StackPanel Spacing="8">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <StackPanel Spacing="2">
+                                                <TextBlock Text="{Binding ArchiveInProgressTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding ArchiveInProgress.StatusText}" FontSize="12" Opacity="0.8" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Text="{Binding ArchiveInProgressSource}" IsVisible="{Binding HasArchiveInProgressSource}"
+                                                       FontSize="12" Opacity="0.7" Margin="12,0,0,0" />
+                                        </Grid>
+                                        <ProgressBar Minimum="0" Maximum="1" Value="{Binding ArchiveInProgress.Fraction}"
+                                                     IsIndeterminate="{Binding ArchiveInProgress.IsIndeterminate}"
+                                                     IsVisible="{Binding ArchiveInProgress.IsBackupPhase}" />
+                                        <Panel IsVisible="{Binding ArchiveInProgress.IsCleanupPhase}">
+                                            <views:ProgressPanel DataContext="{Binding ArchiveInProgress.PhaseProgress}" />
+                                        </Panel>
+                                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" IsVisible="{Binding ArchiveInProgress.IsBackupPhase}">
+                                            <Grid.Styles>
+                                                <Style Selector="TextBlock">
+                                                    <Setter Property="FontSize" Value="12" />
+                                                    <Setter Property="Margin" Value="0,0,16,4" />
+                                                </Style>
+                                                <Style Selector="TextBlock.label">
+                                                    <Setter Property="Opacity" Value="0.7" />
+                                                </Style>
+                                            </Grid.Styles>
+                                            <TextBlock Classes="label" Text="{x:Static res:Strings.BackupLabelProcessed}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding ArchiveInProgress.ProcessedText}" />
+                                            <TextBlock Grid.Row="1" Classes="label" Text="{x:Static res:Strings.BackupLabelUpload}" />
+                                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ArchiveInProgress.UploadText}" />
+                                            <TextBlock Grid.Row="2" Classes="label" Text="{x:Static res:Strings.BackupLabelElapsed}" />
+                                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ArchiveInProgress.ElapsedText}" />
+                                            <TextBlock Grid.Row="3" Classes="label" Text="{x:Static res:Strings.BackupLabelRemaining}" />
+                                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding ArchiveInProgress.RemainingText}" />
+                                            <TextBlock Grid.Row="4" Classes="label" Text="{x:Static res:Strings.BackupLabelCurrent}" />
+                                            <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding ArchiveInProgress.CurrentPath}"
+                                                       TextTrimming="LeadingCharacterEllipsis" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
                                 <Panel IsVisible="{Binding IsLoadingArchives}">
                                     <views:ProgressPanel DataContext="{Binding ArchivesProgress}" />
                                 </Panel>

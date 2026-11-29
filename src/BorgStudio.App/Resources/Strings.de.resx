@@ -3936,4 +3936,22 @@ Nur bestätigen, wenn das Zertifikat absichtlich erneuert wurde (Vergleich unter
   <data name="SettingsServerUnpaired" xml:space="preserve">
     <value>Von {0} entkoppelt.</value>
   </data>
+  <data name="ScheduleConflict" xml:space="preserve">
+    <value>Startet zur selben Zeit wie {0} (zuerst am {1}). Nur ein Lauf kann gleichzeitig am Repository arbeiten: Eine geplante Sicherung, die es belegt vorfindet, schlägt fehl – besser zu verschiedenen Zeiten starten.</value>
+  </data>
+  <data name="ScheduleConflictJob" xml:space="preserve">
+    <value>der Job „{0}“</value>
+  </data>
+  <data name="ScheduleConflictCheck" xml:space="preserve">
+    <value>die Prüfung des Repositorys</value>
+  </data>
+  <data name="DashReasonBusy" xml:space="preserve">
+    <value>{0}: Repository mehrmals hintereinander belegt – starten Zeitpläne gleichzeitig?</value>
+  </data>
+  <data name="NotifyLineBusyHint" xml:space="preserve">
+    <value>Zu der Zeit arbeitete ein anderer Lauf am Repository (eine Prüfung, ein anderer Job oder ein von Hand gestarteter).</value>
+  </data>
+  <data name="ArchiveInProgressTitle" xml:space="preserve">
+    <value>Neues Archiv wird erstellt – {0}</value>
+  </data>
 </root>

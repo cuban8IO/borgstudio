@@ -32,11 +32,11 @@ public sealed class ScheduledJobRunner(AppServices services, ScheduledAccess acc
         var job = services.Jobs.Load().FirstOrDefault(candidate => candidate.Id == jobId)
             ?? throw new ArgumentException($"There is no backup job {jobId}.", nameof(jobId));
 
-        // The open app lists runs of other processes (the system's task scheduler) by this.
+        // The open app lists runs of other processes (the system's task scheduler) by this, with their progress.
         using var marker = Markers.Mark(RunMarkerKind.Backup, job.Name, job.RepositoryId, job.Id);
         try
         {
-            var (result, storage) = await RunJobAsync(job, report, cancellationToken);
+            var (result, storage) = await RunJobAsync(job, new RunMarkerReport(marker, report), cancellationToken);
             await NotifyAsync(job, result.Summary, storage);
             return result;
         }

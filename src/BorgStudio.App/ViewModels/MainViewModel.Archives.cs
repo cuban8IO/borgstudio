@@ -84,6 +84,7 @@ public partial class MainViewModel
 
     partial void OnIsBackupRunningChanged(bool value)
     {
+        RefreshArchiveInProgress();
         NotifyArchiveCommands();
         RaiseBackgroundStateChanged();
         // borg waits for the repository lock, so the tab may have been opened during the backup without checking.
@@ -164,6 +165,7 @@ public partial class MainViewModel
     // borg locks the repository during a backup; other borg calls wait.
     private bool CanLoadArchives() =>
         !IsLoadingArchives && !IsBackupRunning && !IsWorking && SelectedRepository?.Location is not null
+        && !IsWorkedOnElsewhere(SelectedRepository.Config.Id)
         && Borg is { Support: BorgSupport.Supported };
 
     [RelayCommand(CanExecute = nameof(CanLoadMoreDetails))]

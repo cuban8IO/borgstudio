@@ -280,6 +280,8 @@
                             </CheckBox>
                             <TextBlock Text="{x:Static res:Strings.EditorCheckSchedulesHint}" FontSize="12" Opacity="0.7" TextWrapping="Wrap"
                                        IsVisible="{Binding HasCheckSchedules}" />
+                            <TextBlock Text="{Binding CheckConflictText}" IsVisible="{Binding HasCheckConflict}" TextWrapping="Wrap"
+                                       FontSize="12" Foreground="{DynamicResource WarningBorder}" />
                         </StackPanel>
                     </Expander>
 

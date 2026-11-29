@@ -60,6 +60,7 @@ public partial class MainViewModel
     partial void OnSelectedRepositoryChanged(RepositoryItemViewModel? value)
     {
         RefreshRepositoryJobs();
+        RefreshArchiveInProgress();
         ResetArchives();
         RefreshStatistics();
         RefreshServerCard();
@@ -108,7 +109,8 @@ public partial class MainViewModel
     [RelayCommand(CanExecute = nameof(CanAddJob))]
     private async Task NewJobAsync()
     {
-        var editor = new BackupJobEditorViewModel(SelectedRepository!.Config, Borg, _services.Dialogs, drives: SourceDriveLocator.For(_services));
+        var editor = new BackupJobEditorViewModel(SelectedRepository!.Config, Borg, _services.Dialogs, drives: SourceDriveLocator.For(_services),
+            jobs: _jobs);
         await _services.Dialogs.ShowBackupJobEditorAsync(editor);
         if (editor.Result is not { } job)
             return;
@@ -126,7 +128,7 @@ public partial class MainViewModel
     private async Task EditJobAsync()
     {
         var editor = new BackupJobEditorViewModel(SelectedRepository!.Config, Borg, _services.Dialogs, SelectedJob!.Job,
-            SourceDriveLocator.For(_services));
+            SourceDriveLocator.For(_services), _jobs);
         await _services.Dialogs.ShowBackupJobEditorAsync(editor);
         if (editor.Result is not { } job)
             return;
@@ -350,20 +352,22 @@ public partial class MainViewModel
     {
         public void Created(BorgCreateProgress progress) => owner.OnViewModelThread(() => run.Report(progress));
 
-        public void PhaseStarted(BackupRunPhase phase, TimeSpan? expected) => owner.OnViewModelThread(() => run.StartPhase(
-            phase switch
-            {
-                BackupRunPhase.Pruning => RunPhase.Pruning,
-                BackupRunPhase.Compacting => RunPhase.Compacting,
-                BackupRunPhase.Checking => RunPhase.Checking,
-                BackupRunPhase.RestoreTesting => RunPhase.RestoreTesting,
-                BackupRunPhase.HookBefore => RunPhase.HookBefore,
-                BackupRunPhase.HookAfter => RunPhase.HookAfter,
-                _ => RunPhase.Backup,
-            }, expected));
+        public void PhaseStarted(BackupRunPhase phase, TimeSpan? expected) => owner.OnViewModelThread(() => run.StartPhase(Phase(phase), expected));
 
         public void PhaseProgress(double fraction) => owner.OnViewModelThread(() => run.ReportPhase(fraction));
     }
+
+    /// <summary>The runner's phase as the run's card shows it.</summary>
+    internal static RunPhase Phase(BackupRunPhase phase) => phase switch
+    {
+        BackupRunPhase.Pruning => RunPhase.Pruning,
+        BackupRunPhase.Compacting => RunPhase.Compacting,
+        BackupRunPhase.Checking => RunPhase.Checking,
+        BackupRunPhase.RestoreTesting => RunPhase.RestoreTesting,
+        BackupRunPhase.HookBefore => RunPhase.HookBefore,
+        BackupRunPhase.HookAfter => RunPhase.HookAfter,
+        _ => RunPhase.Backup,
+    };
 
     /// <summary>Hands progress to the view model's thread (borg reports on a background thread).</summary>
     private sealed class ViewModelProgress<T>(MainViewModel owner, Action<T> report) : IProgress<T>
