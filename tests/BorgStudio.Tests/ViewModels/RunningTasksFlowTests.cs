@@ -196,8 +196,8 @@ public sealed class RunningTasksFlowTests : IDisposable
         main.ListedRepository = main.Repositories[0];
 
         // A backup of another process (this test's parent stands in for it), halfway through.
-        var other = Process.GetProcesses().First(process => process.Id != Environment.ProcessId && CanSeeStart(process));
         var started = DateTimeOffset.Now.AddMinutes(-2);
+        var other = OtherProcessStartedBefore(started);
         var file = Path.Combine(Markers.Directory, "scheduled.json");
         void Write(RunMarkerProgress? progress) => File.WriteAllText(file, JsonSerializer.Serialize(
             new RunMarker(RunMarkerKind.Backup, "Documents", _repository.Id, job.Id, started, other.Id, Progress: progress)));
@@ -251,10 +251,11 @@ public sealed class RunningTasksFlowTests : IDisposable
         var main = new MainViewModel(_test.Services);
         await main.CheckBorgCommand.ExecuteAsync(null);
         // Another process that is alive (this test's parent will do), and one long gone.
-        var other = Process.GetProcesses().First(process => process.Id != Environment.ProcessId && CanSeeStart(process));
+        var started = DateTimeOffset.Now;
+        var other = OtherProcessStartedBefore(started);
         Directory.CreateDirectory(Markers.Directory);
         File.WriteAllText(Path.Combine(Markers.Directory, "alive.json"), JsonSerializer.Serialize(
-            new RunMarker(RunMarkerKind.Backup, "Documents", _repository.Id, Guid.NewGuid(), DateTimeOffset.Now, other.Id)));
+            new RunMarker(RunMarkerKind.Backup, "Documents", _repository.Id, Guid.NewGuid(), started, other.Id)));
         File.WriteAllText(Path.Combine(Markers.Directory, "gone.json"), JsonSerializer.Serialize(
             new RunMarker(RunMarkerKind.Check, "Disk", _repository.Id, null, DateTimeOffset.Now, int.MaxValue - 7)));
 
@@ -274,11 +275,18 @@ public sealed class RunningTasksFlowTests : IDisposable
         Assert.Empty(main.Tasks.Items);
     }
 
-    private static bool CanSeeStart(Process process)
+    /// <summary>
+    /// Another live process that started before <paramref name="runStarted"/>: run markers only count as alive while
+    /// their process is older than the run, so a younger one (common on a fresh CI runner) would make them look stale.
+    /// </summary>
+    private static Process OtherProcessStartedBefore(DateTimeOffset runStarted) =>
+        Process.GetProcesses().First(process => process.Id != Environment.ProcessId && StartedBefore(process, runStarted.LocalDateTime));
+
+    private static bool StartedBefore(Process process, DateTime time)
     {
         try
         {
-            return process.StartTime < DateTime.Now && !process.HasExited;
+            return process.StartTime < time && !process.HasExited;
         }
         catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
