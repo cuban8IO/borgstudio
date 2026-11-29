@@ -44,10 +44,12 @@ public sealed partial class BackupRunViewModel : ObservableObject
     private readonly DateTimeOffset _started;
     private readonly Queue<(DateTimeOffset At, long Original, long Deduplicated)> _samples = new();
 
-    public BackupRunViewModel(BackupJob job, TimeProvider? time = null, bool cleanupOnly = false, bool restoreTestOnly = false)
+    /// <param name="started">When it started, if before now (a run of another process the window follows).</param>
+    public BackupRunViewModel(BackupJob job, TimeProvider? time = null, bool cleanupOnly = false, bool restoreTestOnly = false,
+        DateTimeOffset? started = null)
     {
         _time = time ?? TimeProvider.System;
-        _started = _time.GetUtcNow();
+        _started = started ?? _time.GetUtcNow();
         JobId = job.Id;
         JobName = job.Name;
         IsCleanupOnly = cleanupOnly;
@@ -260,6 +262,13 @@ public sealed partial class BackupRunViewModel : ObservableObject
     {
         if (!IsRunning)
             return;
+
+        // borg create reports: the command before the backup is done.
+        if (Phase == RunPhase.HookBefore)
+        {
+            PhaseProgress.Stop();
+            Phase = RunPhase.Backup;
+        }
 
         var now = _time.GetUtcNow();
         OriginalSize = progress.OriginalSize;

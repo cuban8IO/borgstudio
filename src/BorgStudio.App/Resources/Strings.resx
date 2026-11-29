@@ -3761,4 +3761,7 @@ Jobs: {1}</value>
   <data name="NotifyLineBusyHint" xml:space="preserve">
     <value>Another run worked on the repository at that time (a check, another job, or one started by hand).</value>
   </data>
+  <data name="ArchiveInProgressTitle" xml:space="preserve">
+    <value>New archive is being created – {0}</value>
+  </data>
 </root>

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
+using BorgStudio.Core.Backups;
 
 namespace BorgStudio.Core.Progress;
 
@@ -11,8 +12,15 @@ public enum RunMarkerKind
 
 /// <summary>A run of another BorgStudio process (the system's task scheduler started it), as it left word of itself.</summary>
 /// <param name="Waiting">Why it waits (a condition of its job, in words); <c>null</c> while it runs.</param>
+/// <param name="Progress">How far a backup is; <c>null</c> until it reports.</param>
 public sealed record RunMarker(RunMarkerKind Kind, string Name, Guid? RepositoryId, Guid? JobId, DateTimeOffset Started, int ProcessId,
-    string? Waiting = null);
+    string? Waiting = null, RunMarkerProgress? Progress = null);
+
+/// <summary>How far a backup of another process is: what borg create reported, then the phase after it.</summary>
+/// <param name="PhaseFraction">How far <paramref name="Phase"/> is (0..1), once borg reports it (not for the backup itself).</param>
+/// <param name="PhaseExpected">How long <paramref name="Phase"/> took last time.</param>
+public sealed record RunMarkerProgress(BackupRunPhase Phase, long OriginalSize, long DeduplicatedSize, long Files, string? Path,
+    double? PhaseFraction = null, TimeSpan? PhaseExpected = null);
 
 /// <summary>
 /// Lets the open app see what scheduled runs in other processes do: each run leaves a small file in <c>running/</c> while it
@@ -88,17 +96,48 @@ public sealed class RunMarkers(string directory)
     /// <summary>The marker of a run of this process.</summary>
     public sealed class Handle(string file, RunMarker marker) : IDisposable
     {
+        /// <summary>Progress is written at most this often (a new phase at once).</summary>
+        public static readonly TimeSpan ProgressInterval = TimeSpan.FromSeconds(1);
+
+        private readonly Lock _lock = new();
         private RunMarker _marker = marker;
+        private long _written;
 
         /// <summary>Waits now for <paramref name="reason"/> (<c>null</c>: runs).</summary>
         public void SetWaiting(string? reason)
         {
-            _marker = _marker with { Waiting = reason };
-            Write();
+            lock (_lock)
+            {
+                _marker = _marker with { Waiting = reason };
+                Write();
+            }
+        }
+
+        /// <summary>How far the run is now (called on background threads, often: written once a second, a new phase at once).</summary>
+        public void Report(RunMarkerProgress progress)
+        {
+            lock (_lock)
+            {
+                var newPhase = _marker.Progress?.Phase != progress.Phase;
+                _marker = _marker with { Progress = progress };
+                if (newPhase || Stopwatch.GetElapsedTime(_written) >= ProgressInterval)
+                    Write();
+            }
+        }
+
+        /// <summary>What it reported last.</summary>
+        public RunMarkerProgress? Progress
+        {
+            get
+            {
+                lock (_lock)
+                    return _marker.Progress;
+            }
         }
 
         internal void Write()
         {
+            _written = Stopwatch.GetTimestamp();
             try
             {
                 AtomicFile.WriteAllText(file, JsonSerializer.Serialize(_marker, JsonOptions));
