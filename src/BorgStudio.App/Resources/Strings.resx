@@ -3746,4 +3746,19 @@ Jobs: {1}</value>
   <data name="JobEditorDriveEject" xml:space="preserve">
     <value>Eject the drive after automatic runs (scheduled or on attaching)</value>
   </data>
+  <data name="ScheduleConflict" xml:space="preserve">
+    <value>Starts at the same time as {0} (first on {1}). Only one run can work on a repository at a time: a scheduled backup that finds it busy fails – better start them at different times.</value>
+  </data>
+  <data name="ScheduleConflictJob" xml:space="preserve">
+    <value>the job “{0}”</value>
+  </data>
+  <data name="ScheduleConflictCheck" xml:space="preserve">
+    <value>the repository's check</value>
+  </data>
+  <data name="DashReasonBusy" xml:space="preserve">
+    <value>{0}: repository busy several times in a row – do schedules start together?</value>
+  </data>
+  <data name="NotifyLineBusyHint" xml:space="preserve">
+    <value>Another run worked on the repository at that time (a check, another job, or one started by hand).</value>
+  </data>
 </root>

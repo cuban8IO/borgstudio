@@ -33,8 +33,8 @@ public sealed class RunNotifications(AppServices services)
         if (decision is null || !settings.AnyEnabled || (decision.IsRepeat && settings.SuppressRepeats))
             return [];
 
-        var repository = services.RepositoryStore.Load().Repositories.FirstOrDefault(candidate => candidate.Id == job.RepositoryId)?.Name;
-        var message = Compose(decision.Event, job, repository, run);
+        var config = services.RepositoryStore.Load().Repositories.FirstOrDefault(candidate => candidate.Id == job.RepositoryId);
+        var message = Compose(decision.Event, job, config?.Name, run, BusyHint(job, config, run));
         var secrets = new NotificationSecrets(vault, services.SecretStore);
         var results = await notifier.SendAsync(settings, message, secrets.Get, cancellationToken);
         foreach (var result in results)
@@ -183,8 +183,20 @@ public sealed class RunNotifications(AppServices services)
         _ => Strings.NotifyTitleFailed,
     }, jobName);
 
+    /// <summary>
+    /// A run turned away by a busy repository: what starts at the same time on it (its other jobs, its checks), or a
+    /// general hint; <c>null</c> for other runs.
+    /// </summary>
+    private string? BusyHint(BackupJob job, RepositoryConfig? repository, BackupRunSummary run) =>
+        run.SkipReason != BackupSkipReason.RepositoryBusy
+            ? null
+            : BorgTexts.ScheduleConflicts(ScheduleConflicts.Find(job.Schedules, job.RepositoryId, job.Id, services.Jobs.Load(), repository?.Check,
+                run.Started.LocalDateTime.AddMinutes(-1))) ?? Strings.NotifyLineBusyHint;
+
     /// <summary>The run in a few lines: where, when, how much, and what went wrong.</summary>
-    public static NotificationMessage Compose(NotificationEvent notificationEvent, BackupJob job, string? repository, BackupRunSummary run)
+    /// <param name="hint">One more line, e.g. why the repository was busy.</param>
+    public static NotificationMessage Compose(NotificationEvent notificationEvent, BackupJob job, string? repository, BackupRunSummary run,
+        string? hint = null)
     {
         var lines = new List<string>();
         if (repository is not null)
@@ -196,6 +208,8 @@ public sealed class RunNotifications(AppServices services)
             lines.Add(BorgTexts.Format(Strings.NotifyLineReason, BorgTexts.SkipReason(skip)));
         else if (run.Outcome == BackupOutcome.Failed && run.Message is { } error)
             lines.Add(BorgTexts.Format(Strings.NotifyLineReason, error));
+        if (hint is not null)
+            lines.Add(hint);
 
         if (run.Outcome is BackupOutcome.Succeeded or BackupOutcome.Warnings)
         {
