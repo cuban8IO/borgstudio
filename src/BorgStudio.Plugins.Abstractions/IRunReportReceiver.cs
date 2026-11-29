@@ -35,6 +35,12 @@ public enum RunReportKind
 
     /// <summary><c>borg compact</c>.</summary>
     Compact,
+
+    /// <summary>
+    /// No run: the repository's archives as BorgStudio listed them just now (<see cref="RunReport.ArchiveList"/>), e.g.
+    /// after archives were deleted or renamed, or when the window showed them. Sent only when the list changed.
+    /// </summary>
+    Archives,
 }
 
 /// <summary>How it ended.</summary>
@@ -88,4 +94,31 @@ public sealed record RunReport(RunReportKind Kind, RunReportOutcome Outcome, Dat
 
     /// <summary>Why it failed, or the first warning.</summary>
     public string? Message { get; init; }
+
+    /// <summary>All archives of the repository afterwards, newest first; <c>null</c> if BorgStudio did not list them.</summary>
+    public IReadOnlyList<ReportedArchive>? ArchiveList { get; init; }
+}
+
+/// <summary>
+/// An archive as <c>borg list</c> gave it; duration, sizes and files only where BorgStudio had loaded them
+/// (<c>borg info</c>, done for the newest archives only).
+/// </summary>
+/// <param name="Id">borg's archive id (64 hexadecimal characters); it stays when the archive is renamed.</param>
+public sealed record ReportedArchive(string Id, string Name, DateTimeOffset Start)
+{
+    /// <summary>The computer and user that created the archive, as borg recorded them.</summary>
+    public string? Hostname { get; init; }
+
+    public string? Username { get; init; }
+
+    public string? Comment { get; init; }
+
+    public TimeSpan? Duration { get; init; }
+
+    /// <summary>Size of the files in it.</summary>
+    public long? OriginalSize { get; init; }
+
+    public long? CompressedSize { get; init; }
+
+    public long? Files { get; init; }
 }

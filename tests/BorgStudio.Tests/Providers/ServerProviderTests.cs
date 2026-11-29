@@ -176,6 +176,21 @@ public sealed class ServerProviderTests : IDisposable
         Assert.Equal(240, sent["durationSeconds"]!.GetValue<double>());
         Assert.Equal(300, sent["uniqueCompressedSize"]!.GetValue<long>());
         Assert.Equal("laptop-2026-11-25", sent["archiveName"]!.GetValue<string>());
+        Assert.Null(sent["archiveList"]);
+
+        // The archive list alone, as the server reads it.
+        var id = new string('a', 64);
+        await _provider.SendReportAsync(new RunReportRequest(Values(repository.Id), new RunReport(RunReportKind.Archives, RunReportOutcome.Succeeded, started, TimeSpan.Zero)
+        {
+            ArchiveList = [new ReportedArchive(id, "laptop-2026-11-25", started) { Hostname = "laptop", Comment = "before", Duration = TimeSpan.FromSeconds(90), OriginalSize = 1000, Files = 3 }],
+        }), CancellationToken.None);
+        var list = _server.Reports[^1];
+        Assert.Equal("archives", list["kind"]!.GetValue<string>());
+        var archive = Assert.Single(list["archiveList"]!.AsArray())!;
+        Assert.Equal((id, "laptop-2026-11-25", "laptop", "before"), (archive["id"]!.GetValue<string>(), archive["name"]!.GetValue<string>(),
+            archive["hostname"]!.GetValue<string>(), archive["comment"]!.GetValue<string>()));
+        Assert.Equal((90.0, 1000L, 3L), (archive["durationSeconds"]!.GetValue<double>(), archive["originalSize"]!.GetValue<long>(), archive["files"]!.GetValue<long>()));
+        Assert.Equal(started, archive["start"]!.GetValue<DateTimeOffset>());
 
         await Assert.ThrowsAsync<RunReportRejectedException>(() =>
             _provider.SendReportAsync(new RunReportRequest(Values(Guid.NewGuid()), report), CancellationToken.None));

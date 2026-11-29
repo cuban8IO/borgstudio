@@ -136,8 +136,10 @@ public sealed class FakeBorgStudioServer : HttpMessageHandler
                     return Answer(new SshKeyRegistration(SshUrl(id), ssh));
                 case [_, _, "reports"] when request.Method == HttpMethod.Post:
                     var kind = body!["kind"]?.GetValue<string>();
-                    if (kind is not ("backup" or "check" or "prune" or "compact"))
+                    if (kind is not ("backup" or "check" or "prune" or "compact" or "archives"))
                         return Error(HttpStatusCode.BadRequest, "invalid_request", "kind or outcome is unknown.");
+                    if (kind == "archives" && body["archiveList"] is null)
+                        return Error(HttpStatusCode.BadRequest, "invalid_request", "archiveList is missing.");
                     Reports.Add(body);
                     return new HttpResponseMessage(HttpStatusCode.NoContent);
             }

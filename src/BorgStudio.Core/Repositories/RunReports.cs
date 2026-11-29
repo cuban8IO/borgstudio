@@ -1,5 +1,8 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using BorgStudio.Core.Backups;
+using BorgStudio.Core.Borg;
 using BorgStudio.Core.Checks;
 using BorgStudio.Core.Plugins;
 using BorgStudio.Plugins;
@@ -19,6 +22,9 @@ public sealed class RunReports(string directory, PluginCatalog plugins, Reposito
 
     private const string LockFile = ".sending";
 
+    /// <summary>Per repository, a fingerprint of the archive list last queued: the same list is not sent again.</summary>
+    private const string ListsDirectory = "lists";
+
     public static RunReports ForDataDirectory(string dataDirectory, PluginCatalog plugins, RepositoryStore repositories) =>
         new(Path.Combine(dataDirectory, "reports"), plugins, repositories);
 
@@ -26,6 +32,21 @@ public sealed class RunReports(string directory, PluginCatalog plugins, Reposito
 
     /// <summary>The reports still waiting to be delivered (all repositories).</summary>
     public int Pending => Files().Count;
+
+    /// <summary>Whether the repository's provider takes reports (only then is it worth listing archives for them).</summary>
+    public bool Accepts(Guid repositoryId) => Receiver(repositoryId) is not null;
+
+    /// <summary>
+    /// Queues the repository's archives as BorgStudio listed them just now – unless the provider takes no reports, or the
+    /// same list (with the same details) was queued last time. <c>true</c> if a report was queued.
+    /// </summary>
+    public bool AddArchiveList(Guid repositoryId, IReadOnlyList<BorgArchive> archives, DateTimeOffset now)
+    {
+        var list = ArchiveListOf(archives);
+        if (!Accepts(repositoryId) || ListedBefore(repositoryId) == Fingerprint(list))
+            return false;
+        return Add(repositoryId, new RunReport(RunReportKind.Archives, RunReportOutcome.Succeeded, now, TimeSpan.Zero) { ArchiveList = list });
+    }
 
     /// <summary>Queues a report if the repository's provider takes reports; <c>false</c> if it does not (nothing to do).</summary>
     public bool Add(Guid repositoryId, RunReport report)
@@ -38,6 +59,8 @@ public sealed class RunReports(string directory, PluginCatalog plugins, Reposito
             // The name sorts by time; the GUID keeps reports of the same moment apart.
             var name = $"{DateTimeOffset.UtcNow:yyyyMMddHHmmssfffffff}-{Guid.NewGuid():N}.json";
             AtomicFile.WriteAllText(Path.Combine(directory, name), JsonSerializer.Serialize(new Entry(repositoryId, report), RepositoryStore.JsonOptions));
+            if (report.ArchiveList is { } list)
+                RememberList(repositoryId, list);
             foreach (var old in Files().SkipLast(Limit))
                 TryDelete(old);
             return true;
@@ -110,6 +133,36 @@ public sealed class RunReports(string directory, PluginCatalog plugins, Reposito
         }
     }
 
+    private string ListFile(Guid repositoryId) => Path.Combine(directory, ListsDirectory, $"{repositoryId:N}.sha256");
+
+    private string? ListedBefore(Guid repositoryId)
+    {
+        try
+        {
+            return File.Exists(ListFile(repositoryId)) ? File.ReadAllText(ListFile(repositoryId)).Trim() : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private void RememberList(Guid repositoryId, IReadOnlyList<ReportedArchive> list)
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(Path.Combine(directory, ListsDirectory));
+            AtomicFile.WriteAllText(ListFile(repositoryId), Fingerprint(list));
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // Then the same list may go once more.
+        }
+    }
+
+    private static string Fingerprint(IReadOnlyList<ReportedArchive> list) =>
+        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(list, RepositoryStore.JsonOptions))));
+
     private (RepositoryConfig Repository, IRunReportReceiver Receiver)? Receiver(Guid repositoryId) =>
         repositories.Load().Repositories.FirstOrDefault(repository => repository.Id == repositoryId) is { } repository
         && plugins.FindRepositoryProvider(repository.ProviderId) is IRunReportReceiver receiver
@@ -157,8 +210,21 @@ public sealed class RunReports(string directory, PluginCatalog plugins, Reposito
 
     // --- What the runs become ---
 
-    /// <summary>A backup (not one that never started) and the repository's figures afterwards.</summary>
-    public static RunReport? FromBackup(BackupRunSummary run, Storage.RepositoryStats? repository) =>
+    /// <summary>The archives as a report lists them (newest first, as borg's list was read).</summary>
+    public static IReadOnlyList<ReportedArchive> ArchiveListOf(IEnumerable<BorgArchive> archives) =>
+        [.. archives.Select(archive => new ReportedArchive(archive.Id, archive.Name, archive.Start)
+        {
+            Hostname = archive.Hostname,
+            Username = archive.Username,
+            Comment = archive.Comment,
+            Duration = archive.Duration,
+            OriginalSize = archive.Stats?.OriginalSize,
+            CompressedSize = archive.Stats?.CompressedSize,
+            Files = archive.Stats?.Files,
+        })];
+
+    /// <summary>A backup (not one that never started), the repository's figures and (if listed) its archives afterwards.</summary>
+    public static RunReport? FromBackup(BackupRunSummary run, Storage.RepositoryStats? repository, IReadOnlyList<BorgArchive>? archives = null) =>
         run.Outcome == BackupOutcome.Skipped
             ? null
             : new RunReport(RunReportKind.Backup, Outcome(run.Outcome), run.Started, run.Duration)
@@ -172,6 +238,8 @@ public sealed class RunReports(string directory, PluginCatalog plugins, Reposito
                 TotalCompressedSize = repository?.TotalCompressedSize,
                 UniqueCompressedSize = repository?.UniqueCompressedSize,
                 Message = run.Message,
+                Archives = archives?.Count,
+                ArchiveList = archives is null ? null : ArchiveListOf(archives),
             };
 
     public static RunReport FromCheck(CheckRecord check) =>

@@ -164,6 +164,8 @@ public class BorgClientTests
             """);
         var archive = Assert.Single(details);
         Assert.Equal(TimeSpan.FromSeconds(44.9), archive.Duration);
+        Assert.Equal(("nb", (string?)null), (archive.Hostname, archive.Username));
+        Assert.Null(listed[0].Hostname);
         Assert.Equal(new BorgArchiveStats(5000, 3000, 120, 42), archive.Stats);
 
         // borg 1.2 lists whole seconds: archives of the same second keep borg's order (oldest first), reversed.

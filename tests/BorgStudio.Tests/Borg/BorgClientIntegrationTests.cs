@@ -192,6 +192,9 @@ public sealed class BorgClientIntegrationTests : IDisposable
         Assert.Equal(["second", "first"], listed.Value!.Select(archive => archive.Name)); // newest first
         Assert.All(listed.Value!, archive => Assert.Null(archive.Stats));
         Assert.Equal(64, listed.Value![0].Id.Length);
+        // --format adds the computer and user to the list.
+        Assert.False(string.IsNullOrEmpty(listed.Value![0].Hostname));
+        Assert.False(string.IsNullOrEmpty(listed.Value![0].Username));
 
         var details = await _client.ArchiveDetailsAsync(Borg, Location(), 1, Passphrase);
         Assert.True(details.Succeeded, details.Error?.ToString());

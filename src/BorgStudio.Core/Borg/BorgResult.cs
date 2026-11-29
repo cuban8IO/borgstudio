@@ -96,6 +96,11 @@ public sealed record BorgArchive(string Name, string Id, DateTimeOffset Start, T
 {
     /// <summary>The archive's comment (<c>borg create/recreate --comment</c>); <c>null</c> if it has none.</summary>
     public string? Comment { get; init; }
+
+    /// <summary>The computer and user that created the archive, as borg recorded them; <c>null</c> if borg did not say.</summary>
+    public string? Hostname { get; init; }
+
+    public string? Username { get; init; }
 }
 
 /// <param name="DeduplicatedSize">What only this archive needs in the repository (its share of the repository).</param>

@@ -1,4 +1,5 @@
 using BorgStudio.Core.Backups;
+using BorgStudio.Core.Borg;
 using BorgStudio.Core.Checks;
 using BorgStudio.Core.Plugins;
 using BorgStudio.Core.Repositories;
@@ -116,6 +117,44 @@ public sealed class RunReportsTests : IDisposable
         var backup = _provider.Reports[^1];
         Assert.Equal(result.Summary.ArchiveName, backup.ArchiveName);
         Assert.Equal(result.Repository?.UniqueCompressedSize, backup.UniqueCompressedSize);
+
+        // With the archives afterwards (the server cannot list them itself): the new one, and only what prune kept.
+        var location = new RepositoryLocation(_test.Directory.Combine("repo"));
+        var listed = (await _test.Services.BorgClient.ListArchivesAsync(FakeBorg.Installation, location, "pw")).Value!;
+        Assert.Equal(listed.Select(archive => archive.Name), backup.ArchiveList!.Select(archive => archive.Name));
+        Assert.Contains(result.Summary.ArchiveName, backup.ArchiveList!.Select(archive => archive.Name));
+        Assert.Equal(listed.Count, backup.Archives);
+        // The window listing the same archives afterwards sends nothing new.
+        Assert.False(_reports.AddArchiveList(_repository.Id, listed, DateTimeOffset.Now));
+    }
+
+    [Fact]
+    public async Task Archive_lists_go_only_when_they_changed()
+    {
+        var now = new DateTimeOffset(2026, 11, 29, 10, 0, 0, TimeSpan.Zero);
+        IReadOnlyList<BorgArchive> list =
+        [
+            new("Docs-2", new string('b', 64), now) { Hostname = "nb", Username = "me", Comment = "before the update" },
+            new("Docs-1", new string('a', 64), now.AddDays(-1)) { Hostname = "nb", Username = "me" },
+        ];
+        var local = _test.Store.Load().Repositories.Single(r => r.Name == "Local").Id;
+
+        Assert.True(_reports.AddArchiveList(_repository.Id, list, now));
+        Assert.False(_reports.AddArchiveList(_repository.Id, list, now.AddMinutes(1)));
+        Assert.True(_reports.AddArchiveList(_other.Id, list, now));
+        Assert.False(_reports.AddArchiveList(local, list, now));
+        // Details loaded for the newest: that is news.
+        IReadOnlyList<BorgArchive> detailed = [list[0] with { Duration = TimeSpan.FromSeconds(9), Stats = new BorgArchiveStats(5000, 3000, 100, 4) }, list[1]];
+        Assert.True(_reports.AddArchiveList(_repository.Id, detailed, now.AddMinutes(2)));
+
+        Assert.Equal(3, await _reports.SendAsync());
+        Assert.All(_provider.Received, received => Assert.Equal(RunReportKind.Archives, received.Kind));
+        var sent = _provider.Reports[^1].ArchiveList!;
+        Assert.Equal(new ReportedArchive(new string('b', 64), "Docs-2", now)
+        {
+            Hostname = "nb", Username = "me", Comment = "before the update", Duration = TimeSpan.FromSeconds(9), OriginalSize = 5000, CompressedSize = 3000, Files = 4,
+        }, sent[0]);
+        Assert.Null(sent[1].OriginalSize);
     }
 
     [Fact]

@@ -184,6 +184,19 @@ public sealed partial class ServerProvider(ServerAccounts accounts, ServerHttp h
                 totalCompressedSize = report.TotalCompressedSize,
                 uniqueCompressedSize = report.UniqueCompressedSize,
                 message = report.Message is { Length: > 2000 } text ? text[..2000] : report.Message,
+                archiveList = report.ArchiveList?.Select(archive => new
+                {
+                    id = archive.Id,
+                    name = archive.Name,
+                    start = archive.Start,
+                    hostname = archive.Hostname,
+                    username = archive.Username,
+                    comment = archive.Comment,
+                    durationSeconds = archive.Duration?.TotalSeconds,
+                    originalSize = archive.OriginalSize,
+                    compressedSize = archive.CompressedSize,
+                    files = archive.Files,
+                }),
             }, cancellationToken);
         }
         catch (ServerException exception) when (exception.Problem is ServerProblem.NotFound or ServerProblem.Rejected)
