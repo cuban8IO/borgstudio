@@ -170,7 +170,7 @@ public sealed class BackupRunner(BorgClient borg, BackupJobStore jobs, DurationH
         var repository = created.Value?.Repository is { } stats && summary.Cleanup?.FreedBytes is { } freed
             ? stats with { UniqueCompressedSize = Math.Max(0, stats.UniqueCompressedSize - freed) }
             : created.Value?.Repository;
-        Report(job.RepositoryId, Repositories.RunReports.FromBackup(summary, repository));
+        Report(job.RepositoryId, Repositories.RunReports.FromBackup(summary, repository, await ListForReportAsync(request, created.Value is not null)));
         return new BackupRunResult(summary, created.Value?.Warnings ?? [], repository, sourceRoot);
     }
 
@@ -241,6 +241,18 @@ public sealed class BackupRunner(BorgClient borg, BackupJobStore jobs, DurationH
         Outcome = outcome,
         SkipReason = reason,
     };
+
+    /// <summary>
+    /// For a service that keeps the archive list (e.g. BorgStudio Server, which cannot read the repository): the archives
+    /// after a backup that created one (and pruned others). <c>borg list</c> is quick; if it fails, the report goes without.
+    /// </summary>
+    private async Task<IReadOnlyList<BorgArchive>?> ListForReportAsync(BackupRunRequest request, bool created)
+    {
+        if (!created || reports?.Accepts(request.Job.RepositoryId) != true)
+            return null;
+        var listed = await borg.ListArchivesAsync(request.Borg, request.Location, request.Passphrase, request.Ssh, CancellationToken.None);
+        return listed.Value;
+    }
 
     private void Report(Guid repositoryId, RunReport? run)
     {
