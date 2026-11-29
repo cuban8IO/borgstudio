@@ -40,7 +40,8 @@ public sealed class BorgClientIntegrationTests : IDisposable
         var info = await _client.InfoAsync(Borg, Location(), Passphrase);
 
         Assert.True(global::BorgStudio.Providers.Usb.RepositoryFinder.IsRepository(Location().Url, info.Value!.Id));
-        Assert.False(global::BorgStudio.Providers.Usb.RepositoryFinder.IsRepository(Location().Url, "0" + info.Value.Id[1..]));
+        var otherId = (info.Value.Id[0] == '0' ? "1" : "0") + info.Value.Id[1..];
+        Assert.False(global::BorgStudio.Providers.Usb.RepositoryFinder.IsRepository(Location().Url, otherId));
     }
 
     [BorgFact]
