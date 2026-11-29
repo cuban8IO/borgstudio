@@ -195,14 +195,14 @@ public sealed class RunningTasksFlowTests : IDisposable
         await main.CheckBorgCommand.ExecuteAsync(null);
         main.ListedRepository = main.Repositories[0];
 
-        // A backup of another process (this test's parent stands in for it), halfway through.
-        var started = DateTimeOffset.Now.AddMinutes(-2);
-        var other = OtherProcessStartedBefore(started);
+        // A backup of another process (the oldest other one stands in for it), halfway through, going for a while.
+        var (other, started) = OtherRun(TimeSpan.FromMinutes(2));
         var file = Path.Combine(Markers.Directory, "scheduled.json");
         void Write(RunMarkerProgress? progress) => File.WriteAllText(file, JsonSerializer.Serialize(
             new RunMarker(RunMarkerKind.Backup, "Documents", _repository.Id, job.Id, started, other.Id, Progress: progress)));
         Directory.CreateDirectory(Markers.Directory);
         Write(new RunMarkerProgress(BackupRunPhase.Backup, 2000, 200, 20, "home/me/file2"));
+        var running = DateTimeOffset.Now - started;
         main.RefreshOtherRuns();
 
         var task = Assert.Single(main.Tasks.Items);
@@ -217,7 +217,7 @@ public sealed class RunningTasksFlowTests : IDisposable
         Assert.Equal(BorgTexts.Format(Strings.ArchiveInProgressTitle, "Documents"), main.ArchiveInProgressTitle);
         Assert.True(main.HasArchiveInProgressSource);
         Assert.Equal((20L, "home/me/file2", 0.5), (main.ArchiveInProgress!.Files, main.ArchiveInProgress.CurrentPath, main.ArchiveInProgress.Fraction));
-        Assert.True(main.ArchiveInProgress.Elapsed >= TimeSpan.FromMinutes(2));
+        Assert.True(main.ArchiveInProgress.Elapsed >= running - TimeSpan.FromSeconds(1));
         Assert.False(main.RefreshArchivesCommand.CanExecute(null));
 
         // Cleaning up afterwards.
@@ -250,9 +250,8 @@ public sealed class RunningTasksFlowTests : IDisposable
         _test.Jobs.Save([Job()]);
         var main = new MainViewModel(_test.Services);
         await main.CheckBorgCommand.ExecuteAsync(null);
-        // Another process that is alive (this test's parent will do), and one long gone.
-        var started = DateTimeOffset.Now;
-        var other = OtherProcessStartedBefore(started);
+        // Another process that is alive (the oldest other one will do), and one long gone.
+        var (other, started) = OtherRun(TimeSpan.Zero);
         Directory.CreateDirectory(Markers.Directory);
         File.WriteAllText(Path.Combine(Markers.Directory, "alive.json"), JsonSerializer.Serialize(
             new RunMarker(RunMarkerKind.Backup, "Documents", _repository.Id, Guid.NewGuid(), started, other.Id)));
@@ -276,21 +275,31 @@ public sealed class RunningTasksFlowTests : IDisposable
     }
 
     /// <summary>
-    /// Another live process that started before <paramref name="runStarted"/>: run markers only count as alive while
-    /// their process is older than the run, so a younger one (common on a fresh CI runner) would make them look stale.
+    /// The oldest other live process, and when a run of it started: <paramref name="ago"/> before now, but not before the
+    /// process itself – run markers only count as alive while their process is older than the run. On CI runners (started
+    /// from a snapshot) every process can look only seconds old, so no fixed age can be relied on.
     /// </summary>
-    private static Process OtherProcessStartedBefore(DateTimeOffset runStarted) =>
-        Process.GetProcesses().First(process => process.Id != Environment.ProcessId && StartedBefore(process, runStarted.LocalDateTime));
+    private static (Process Process, DateTimeOffset Started) OtherRun(TimeSpan ago)
+    {
+        var (process, start) = Process.GetProcesses()
+            .Where(process => process.Id != Environment.ProcessId)
+            .Select(process => (Process: process, Start: StartOf(process)))
+            .Where(candidate => candidate.Start is { } start && start <= DateTime.Now)
+            .OrderBy(candidate => candidate.Start)
+            .First();
+        var started = DateTimeOffset.Now - ago;
+        return (process, start!.Value > started.LocalDateTime ? new DateTimeOffset(start.Value) : started);
+    }
 
-    private static bool StartedBefore(Process process, DateTime time)
+    private static DateTime? StartOf(Process process)
     {
         try
         {
-            return process.StartTime < time && !process.HasExited;
+            return process.HasExited ? null : process.StartTime;
         }
         catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            return false;
+            return null;
         }
     }
 
