@@ -96,7 +96,20 @@ public sealed class RepositoryStoreTests : IDisposable
         Assert.Contains("\"passphraseMode\": \"stored\"", json);
         Assert.Contains("\"borgVersion\": \"auto\"", json);
         Assert.DoesNotContain("secretKey", json, StringComparison.OrdinalIgnoreCase);
-        Assert.False(File.Exists(Store().FilePath + ".tmp"));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(Store().FilePath)!, "*.tmp"));
+    }
+
+    [Fact]
+    public void Saving_works_while_the_list_is_being_read()
+    {
+        var store = Store();
+        store.Save([Sample()]);
+
+        // Opened the way Load reads it – as background work does while the window saves.
+        using (new FileStream(store.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            store.Save([]);
+
+        Assert.Empty(store.Load().Repositories);
     }
 
     [Fact]
