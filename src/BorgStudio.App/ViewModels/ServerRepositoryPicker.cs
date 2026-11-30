@@ -283,6 +283,17 @@ public sealed partial class ServerRepositoryPicker : ObservableObject
 /// <summary>Texts about repositories on a BorgStudio Server.</summary>
 internal static class ServerTexts
 {
+    /// <summary>The server's maintenance by its name in the interface or in its notice ("check", "verifyData", …).</summary>
+    public static string Maintenance(string kind) => kind.ToLowerInvariant() switch
+    {
+        "check" => Strings.ServerMaintenanceCheck,
+        "verifydata" => Strings.ServerMaintenanceVerifyData,
+        "prune" => Strings.ServerMaintenancePrune,
+        "delete" => Strings.ServerMaintenanceDelete,
+        "compact" => Strings.ServerMaintenanceCompact,
+        _ => Strings.ServerMaintenanceUnknown,
+    };
+
     public static string Access(ServerRepository repository) =>
         repository.IsOwner ? Strings.ServerAccessOwner
         : repository.IsAppendOnly ? Strings.ServerAccessAppendOnly

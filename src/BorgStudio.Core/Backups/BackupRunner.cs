@@ -351,7 +351,9 @@ public sealed class BackupRunner(BorgClient borg, BackupJobStore jobs, DurationH
 
         public void Report(BorgCreateProgress value)
         {
-            Last = value;
+            // A server's notice that borg waits for its maintenance is no progress of the backup.
+            if (value.ServerMaintenance is null)
+                Last = value;
             report?.Created(value);
         }
     }

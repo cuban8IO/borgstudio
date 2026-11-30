@@ -81,6 +81,23 @@ public sealed partial class ServerRepositoryCard : ObservableObject
 
     public bool HasMoving => IsMoving;
 
+    /// <summary>The server's last check (when it reads the repository itself); <c>null</c> if it did none.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasServerCheck))]
+    public partial string? ServerCheckText { get; private set; }
+
+    public bool HasServerCheck => ServerCheckText is not null;
+
+    [ObservableProperty]
+    public partial bool ServerCheckFailed { get; private set; }
+
+    /// <summary>Maintenance running on the server now (backups wait); <c>null</c> otherwise.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMaintenance))]
+    public partial string? MaintenanceText { get; private set; }
+
+    public bool HasMaintenance => MaintenanceText is not null;
+
     public bool HasDetails => IsLoaded && Problem is null;
 
     [ObservableProperty]
@@ -140,6 +157,17 @@ public sealed partial class ServerRepositoryCard : ObservableObject
             ? BorgTexts.Format(Strings.ServerLastAccess, last.At.ToLocalTime().ToString("g", CultureInfo.CurrentCulture), last.UserName, last.By)
             : repository.ParticipantsHidden ? null : Strings.ServerNeverAccessed;
         IsMoving = repository.IsMoving;
+        ServerCheckFailed = repository.LastServerCheck?.Failed == true;
+        ServerCheckText = repository.LastServerCheck is { } check
+            ? BorgTexts.Format(check.Failed ? Strings.ServerCheckFailed : Strings.ServerCheckOk,
+                check.At.ToLocalTime().ToString("g", CultureInfo.CurrentCulture),
+                check.VerifiedData ? Strings.ServerCheckWithData : "")
+                + (check.Failed && check.Message is { Length: > 0 } message ? Environment.NewLine + message : "")
+            : null;
+        MaintenanceText = repository.MaintenanceRunning is { } running
+            ? BorgTexts.Format(Strings.ServerMaintenanceRunning, ServerTexts.Maintenance(running.Kind),
+                running.StartedAt.ToLocalTime().ToString("t", CultureInfo.CurrentCulture))
+            : null;
     }
 
     [RelayCommand]
