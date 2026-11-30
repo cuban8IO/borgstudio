@@ -3989,4 +3989,37 @@ Only confirm it if the certificate was renewed on purpose (compare under Setting
   <data name="ServerReadsSaving" xml:space="preserve">
     <value>Telling the server …</value>
   </data>
+  <data name="BackupWaitingForServer" xml:space="preserve">
+    <value>The BorgStudio Server is maintaining the repository right now ({0}). The backup waits and starts when that is done.</value>
+  </data>
+  <data name="ServerCheckOk" xml:space="preserve">
+    <value>Server's last check {0}{1}: no problems</value>
+  </data>
+  <data name="ServerCheckFailed" xml:space="preserve">
+    <value>Server's last check {0}{1}: problems found</value>
+  </data>
+  <data name="ServerCheckWithData" xml:space="preserve">
+    <value> (all data)</value>
+  </data>
+  <data name="ServerMaintenanceRunning" xml:space="preserve">
+    <value>The server is maintaining the repository ({0}, since {1}); backups wait until it is done.</value>
+  </data>
+  <data name="ServerMaintenanceCheck" xml:space="preserve">
+    <value>check</value>
+  </data>
+  <data name="ServerMaintenanceVerifyData" xml:space="preserve">
+    <value>check of all data</value>
+  </data>
+  <data name="ServerMaintenancePrune" xml:space="preserve">
+    <value>pruning</value>
+  </data>
+  <data name="ServerMaintenanceDelete" xml:space="preserve">
+    <value>deleting archives</value>
+  </data>
+  <data name="ServerMaintenanceCompact" xml:space="preserve">
+    <value>compacting</value>
+  </data>
+  <data name="ServerMaintenanceUnknown" xml:space="preserve">
+    <value>maintenance</value>
+  </data>
 </root>

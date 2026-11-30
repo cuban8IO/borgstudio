@@ -265,6 +265,31 @@ public sealed class ServerRepositoryFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task The_card_shows_the_servers_last_check_and_running_maintenance()
+    {
+        var laptop = Server.AddRepository("laptop");
+        var saved = await ConnectAsync(laptop);
+        var main = new MainViewModel(_test.Services);
+        main.SelectedRepository = main.Repositories.Single(item => item.Config.Id == saved.Id);
+        var card = main.ServerCard!;
+        await card.LoadAsync();
+        Assert.False(card.HasServerCheck);
+        Assert.False(card.HasMaintenance);
+
+        var at = new DateTimeOffset(2026, 11, 30, 2, 0, 0, TimeSpan.Zero);
+        Server.Repositories[0] = laptop with
+        {
+            LastServerCheck = new ServerCheck(at, "failed", true, "segment 12: checksum mismatch"),
+            MaintenanceRunning = new ServerMaintenance("compact", at.AddHours(1), 0.4),
+        };
+        await card.LoadAsync();
+        Assert.True(card.ServerCheckFailed);
+        Assert.Contains(Strings.ServerCheckWithData, card.ServerCheckText);
+        Assert.Contains("checksum mismatch", card.ServerCheckText);
+        Assert.Contains(Strings.ServerMaintenanceCompact, card.MaintenanceText);
+    }
+
+    [Fact]
     public async Task The_card_shows_access_usage_and_who_uses_it_and_pairing_again_registers_the_keys()
     {
         var laptop = Server.AddRepository("laptop", used: 5L << 30, quota: 50L << 30);

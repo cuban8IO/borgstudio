@@ -3969,4 +3969,37 @@ Nur bestätigen, wenn das Zertifikat absichtlich erneuert wurde (Vergleich unter
   <data name="ServerReadsSaving" xml:space="preserve">
     <value>Sage dem Server Bescheid …</value>
   </data>
+  <data name="BackupWaitingForServer" xml:space="preserve">
+    <value>Der BorgStudio Server wartet das Repository gerade ({0}). Die Sicherung wartet und startet, sobald das fertig ist.</value>
+  </data>
+  <data name="ServerCheckOk" xml:space="preserve">
+    <value>Letzte Prüfung am Server {0}{1}: keine Probleme</value>
+  </data>
+  <data name="ServerCheckFailed" xml:space="preserve">
+    <value>Letzte Prüfung am Server {0}{1}: Probleme gefunden</value>
+  </data>
+  <data name="ServerCheckWithData" xml:space="preserve">
+    <value> (alle Daten)</value>
+  </data>
+  <data name="ServerMaintenanceRunning" xml:space="preserve">
+    <value>Der Server wartet das Repository gerade ({0}, seit {1}); Sicherungen warten, bis das fertig ist.</value>
+  </data>
+  <data name="ServerMaintenanceCheck" xml:space="preserve">
+    <value>Prüfung</value>
+  </data>
+  <data name="ServerMaintenanceVerifyData" xml:space="preserve">
+    <value>Prüfung aller Daten</value>
+  </data>
+  <data name="ServerMaintenancePrune" xml:space="preserve">
+    <value>Aufräumen</value>
+  </data>
+  <data name="ServerMaintenanceDelete" xml:space="preserve">
+    <value>Archive löschen</value>
+  </data>
+  <data name="ServerMaintenanceCompact" xml:space="preserve">
+    <value>Kompaktieren</value>
+  </data>
+  <data name="ServerMaintenanceUnknown" xml:space="preserve">
+    <value>Wartung</value>
+  </data>
 </root>

@@ -315,6 +315,18 @@ public sealed record ServerOwnerQuota(long UsedBytes, long QuotaBytes);
 
 public sealed record ServerLastAccess(DateTimeOffset At, string UserName, string By);
 
+/// <summary>The server's last check of the repository (when it reads the repository itself).</summary>
+/// <param name="Outcome">"succeeded", "warnings" or "failed".</param>
+/// <param name="VerifiedData">It read every chunk (<c>--verify-data</c>).</param>
+public sealed record ServerCheck(DateTimeOffset At, string Outcome, bool VerifiedData, string? Message)
+{
+    public bool Failed => Outcome == "failed";
+}
+
+/// <summary>Maintenance the server runs on the repository now; backups wait until it is done.</summary>
+/// <param name="Kind">"check", "verifyData", "prune", "delete" or "compact".</param>
+public sealed record ServerMaintenance(string Kind, DateTimeOffset StartedAt, double? Progress);
+
 public sealed record ServerParticipant(string UserName, string Access, bool IsOwner);
 
 /// <param name="Access">"full" or "appendOnly".</param>
@@ -337,7 +349,9 @@ public sealed record ServerRepository(
     bool IsMoving,
     bool ParticipantsHidden,
     bool ServerReads = false,
-    bool CanManageServerReading = false)
+    bool CanManageServerReading = false,
+    ServerCheck? LastServerCheck = null,
+    ServerMaintenance? MaintenanceRunning = null)
 {
     public bool IsAppendOnly => Access == "appendOnly";
 

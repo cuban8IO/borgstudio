@@ -493,6 +493,16 @@
                                         </Grid>
                                         <TextBlock Text="{x:Static res:Strings.ServerMoving}" IsVisible="{Binding HasMoving}" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource WarningBorder}" />
+                                        <SelectableTextBlock Text="{Binding ServerCheckText}" IsVisible="{Binding HasServerCheck}" TextWrapping="Wrap"
+                                                             Classes.failed="{Binding ServerCheckFailed}">
+                                            <SelectableTextBlock.Styles>
+                                                <Style Selector="SelectableTextBlock.failed">
+                                                    <Setter Property="Foreground" Value="{DynamicResource ErrorForeground}" />
+                                                </Style>
+                                            </SelectableTextBlock.Styles>
+                                        </SelectableTextBlock>
+                                        <TextBlock Text="{Binding MaintenanceText}" IsVisible="{Binding HasMaintenance}" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource WarningBorder}" />
                                         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoading}" />
                                         <StackPanel Spacing="6" IsVisible="{Binding HasProblem}">
                                             <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" Foreground="{DynamicResource ErrorForeground}" />
@@ -705,6 +715,8 @@
                                         <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding CurrentBackup.CurrentPath}"
                                                    TextTrimming="LeadingCharacterEllipsis" />
                                     </Grid>
+                                    <TextBlock Text="{Binding CurrentBackup.ServerWaitingText}" TextWrapping="Wrap"
+                                               IsVisible="{Binding CurrentBackup.HasServerWaiting}" Foreground="{DynamicResource WarningBorder}" />
                                     <SelectableTextBlock Text="{Binding CurrentBackup.ResultText}" TextWrapping="Wrap"
                                                          IsVisible="{Binding CurrentBackup.HasResult}" />
                                     <ItemsControl ItemsSource="{Binding CurrentBackup.WarningsShown}" IsVisible="{Binding CurrentBackup.HasWarnings}">

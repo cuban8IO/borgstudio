@@ -128,6 +128,13 @@ public sealed partial class BackupRunViewModel : ObservableObject
     [ObservableProperty]
     public partial string? CurrentPath { get; private set; }
 
+    /// <summary>The BorgStudio Server maintains the repository: borg waits (this says why); <c>null</c> otherwise.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasServerWaiting))]
+    public partial string? ServerWaitingText { get; private set; }
+
+    public bool HasServerWaiting => ServerWaitingText is not null;
+
     /// <summary>How much the run will read in total (from the last run or a scan of the sources); <c>null</c> while unknown.</summary>
     [ObservableProperty]
     public partial long? EstimatedTotal { get; private set; }
@@ -262,6 +269,15 @@ public sealed partial class BackupRunViewModel : ObservableObject
     {
         if (!IsRunning)
             return;
+
+        // The server checks or cleans up the repository: the backup starts when that is done.
+        if (progress.ServerMaintenance is { } maintenance)
+        {
+            ServerWaitingText = BorgTexts.Format(Strings.BackupWaitingForServer, ServerTexts.Maintenance(maintenance));
+            return;
+        }
+
+        ServerWaitingText = null;
 
         // borg create reports: the command before the backup is done.
         if (Phase == RunPhase.HookBefore)

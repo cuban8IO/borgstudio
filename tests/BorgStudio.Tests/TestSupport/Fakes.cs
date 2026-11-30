@@ -67,6 +67,9 @@ public sealed class FakeBorg : IProcessRunner
     /// <summary>Warnings `borg create` logs (it then exits with 1).</summary>
     public List<string> CreateWarnings { get; } = [];
 
+    /// <summary>Plain lines `borg create` writes before it starts (e.g. a BorgStudio Server's "Remote: …" notice).</summary>
+    public List<string> CreateNotices { get; } = [];
+
     /// <summary>Called after each progress line of `borg create` (e.g. to cancel in the middle).</summary>
     public Action<int>? AfterCreateProgress { get; set; }
 
@@ -241,6 +244,8 @@ public sealed class FakeBorg : IProcessRunner
     /// <summary>Three progress lines, the warnings, then the final statistics.</summary>
     private Task<ProcessResult?> CreateAsync(IReadOnlyList<string> arguments, Action<string>? standardErrorLine, CancellationToken cancellationToken)
     {
+        foreach (var notice in CreateNotices)
+            standardErrorLine?.Invoke(notice);
         for (var step = 1; step <= 3; step++)
         {
             cancellationToken.ThrowIfCancellationRequested();

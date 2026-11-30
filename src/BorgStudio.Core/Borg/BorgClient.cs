@@ -165,6 +165,8 @@ public sealed partial class BorgClient(IProcessRunner processRunner, string? wsl
         {
             if (ParseProgress(line) is { } update)
                 progress?.Report(update);
+            else if (ParseServerMaintenance(line) is { } maintenance)
+                progress?.Report(new BorgCreateProgress(0, 0, 0, 0, null) { ServerMaintenance = maintenance });
             else if (ParseWarning(line) is { } warning)
                 warnings.Add(warning);
         }
@@ -560,6 +562,21 @@ public sealed partial class BorgClient(IProcessRunner processRunner, string? wsl
     }
 
     /// <summary>A warning borg logged (e.g. a file it could not read); <c>null</c> for any other line.</summary>
+    /// <summary>
+    /// A BorgStudio Server's notice that borg waits for its maintenance of the repository ("Remote: BorgStudio Server:
+    /// waiting – maintenance of the repository is running (check, …"): the kind of maintenance ("" if not said);
+    /// <c>null</c> for any other line.
+    /// </summary>
+    internal static string? ParseServerMaintenance(string line)
+    {
+        const string Notice = "Remote: BorgStudio Server: waiting";
+        var start = line.IndexOf(Notice, StringComparison.Ordinal);
+        if (start < 0)
+            return null;
+        var match = ServerMaintenanceKind().Match(line, start);
+        return match.Success ? match.Groups["kind"].Value.ToLowerInvariant() : "";
+    }
+
     internal static string? ParseWarning(string line)
     {
         if (!line.Contains("\"WARNING\"", StringComparison.Ordinal))
@@ -1104,6 +1121,9 @@ public sealed partial class BorgClient(IProcessRunner processRunner, string? wsl
 
     [GeneratedRegex(@"(?<percent>[0-9]+(?:\.[0-9]+)?)%", RegexOptions.CultureInvariant)]
     private static partial Regex PercentInMessage();
+
+    [GeneratedRegex(@"maintenance of the repository is running \((?<kind>[A-Za-z]+)", RegexOptions.CultureInvariant)]
+    private static partial Regex ServerMaintenanceKind();
 
     [GeneratedRegex(@"compaction freed about (?<value>-?[0-9.]+) (?<unit>[kMGTPEZY]?B)\b", RegexOptions.CultureInvariant)]
     private static partial Regex CompactFreed();

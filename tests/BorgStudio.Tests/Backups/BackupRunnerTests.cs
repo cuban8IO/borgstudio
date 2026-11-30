@@ -49,6 +49,23 @@ public sealed class BackupRunnerTests : IDisposable
     }
 
     [Fact]
+    public async Task Waiting_for_the_servers_maintenance_is_told_but_is_no_progress()
+    {
+        var job = Job();
+        _test.Jobs.Save([job]);
+        _test.Borg.CreateNotices.Add(
+            "Remote: BorgStudio Server: waiting \u2013 maintenance of the repository is running (verifydata, since 2026-11-30 01:00 UTC, 40 %); the backup starts when it is done.");
+        var seen = new List<Core.Borg.BorgCreateProgress>();
+        var report = new Report { Seen = seen };
+
+        var result = await NewRunner().RunAsync(Request(job), report);
+
+        Assert.Equal("verifydata", seen[0].ServerMaintenance);
+        Assert.All(seen.Skip(1), progress => Assert.Null(progress.ServerMaintenance));
+        Assert.Equal(3000, result.Summary.OriginalSize);
+    }
+
+    [Fact]
     public async Task Progress_and_the_clean_up_are_reported()
     {
         _test.Borg.Archives.Add(("Documents-host-2026-11-01T10:00:00", new DateTime(2026, 11, 1)));
@@ -169,7 +186,13 @@ public sealed class BackupRunnerTests : IDisposable
 
         public List<BackupRunPhase> Phases { get; } = [];
 
-        void IBackupRunReport.Created(Core.Borg.BorgCreateProgress progress) => Created++;
+        public List<Core.Borg.BorgCreateProgress>? Seen { get; init; }
+
+        void IBackupRunReport.Created(Core.Borg.BorgCreateProgress progress)
+        {
+            Created++;
+            Seen?.Add(progress);
+        }
 
         public void PhaseStarted(BackupRunPhase phase, TimeSpan? expected) => Phases.Add(phase);
 
