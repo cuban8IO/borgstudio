@@ -73,6 +73,7 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
 
         if (existing is null)
         {
+            CanChangeServerReads = true;
             SelectedProvider = Providers.FirstOrDefault();
             PassphraseStorage = PassphraseMode.Vault;
             KeyChoice = SshKeyChoice.Generate;
@@ -110,7 +111,81 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
         CreateFields(SelectedProvider.Provider, existing.ProviderValues);
         Page = EditorPage.Details;
         RefreshKeys();
-        Loading = FindOutIfConvertibleAsync(existing);
+        Loading = Task.WhenAll(FindOutIfConvertibleAsync(existing), LoadServerReadingAsync(existing));
+    }
+
+    /// <summary>The passphrase the server gets when editing: as typed here, else as BorgStudio keeps it.</summary>
+    private async Task<(string? Passphrase, string? Error)> ServerReadingPassphraseAsync(RepositoryConfig existing)
+    {
+        if (Passphrase.Length > 0)
+            return (Passphrase, null);
+        if (existing.PassphraseMode == PassphraseMode.None)
+            return ("", null);
+        if (existing.PassphraseMode is not (PassphraseMode.Vault or PassphraseMode.Stored))
+            return (null, Strings.ServerReadsNeedsPassphrase);
+        var (stored, cancelled, error) = await _passphrases.GetAsync(existing, existing.PassphraseMode, Dialogs);
+        return error is not null || cancelled || stored is null ? (null, error ?? Strings.VaultNotUnlocked) : (stored, null);
+    }
+
+    /// <summary>Whether the server reads the repository already, and whether this account may change that.</summary>
+    private async Task LoadServerReadingAsync(RepositoryConfig existing)
+    {
+        if (SelectedProvider?.Provider is not ServerProvider server)
+            return;
+        try
+        {
+            var repository = await server.GetRepositoryAsync(existing.ProviderValues, CancellationToken.None);
+            _serverReadsInitially = ServerReads = repository.ServerReads;
+            CanChangeServerReads = repository.CanManageServerReading;
+        }
+        catch (ServerException)
+        {
+            CanChangeServerReads = false;
+        }
+        _serverReadsKnown = true;
+        OnPropertyChanged(nameof(ServerReadsNotAllowed));
+    }
+
+    /// <summary>
+    /// Lets the server read the repository (with the passphrase <paramref name="passphrase"/> gives) or takes that back,
+    /// if the choice changed; <c>false</c> with the reason in <see cref="Errors"/>.
+    /// </summary>
+    private async Task<bool> ApplyServerReadingAsync(IRepositoryProvider provider, IReadOnlyDictionary<string, string> values,
+        Func<Task<(string? Passphrase, string? Error)>> passphrase)
+    {
+        if (provider is not ServerProvider server || ServerReads == _serverReadsInitially)
+            return true;
+        Busy(Strings.ServerReadsSaving, operation: null);
+        try
+        {
+            var repository = await server.GetRepositoryAsync(values, CancellationToken.None);
+            if (!repository.CanManageServerReading)
+            {
+                Errors.Add(Strings.ServerReadsNotAllowed);
+                return false;
+            }
+
+            string? secret = null;
+            if (ServerReads)
+            {
+                var (value, error) = await passphrase();
+                if (error is not null)
+                {
+                    Errors.Add(error);
+                    return false;
+                }
+                secret = value ?? "";
+            }
+
+            await server.SetServerReadingAsync(values, secret, CancellationToken.None);
+            _serverReadsInitially = ServerReads;
+            return true;
+        }
+        catch (ServerException exception)
+        {
+            Errors.Add(exception.Message);
+            return false;
+        }
     }
 
     // --- BorgStudio Server: a paired server and a repository there ---
@@ -133,6 +208,24 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
         : null;
 
     public bool HasServerSummary => ServerSummary is not null;
+
+    /// <summary>
+    /// The server reads the repository itself with its passphrase (archives in its web interface, without reports). Off
+    /// by default; changed on the server when saving.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool ServerReads { get; set; }
+
+    /// <summary>The account may switch it (owner, administrators); when editing only known once the server answered.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ServerReadsNotAllowed))]
+    public partial bool CanChangeServerReads { get; set; }
+
+    /// <summary>The server answered and does not let this account switch it.</summary>
+    public bool ServerReadsNotAllowed => _serverReadsKnown && !CanChangeServerReads;
+
+    private bool _serverReadsInitially;
+    private bool _serverReadsKnown;
 
     partial void OnCreateNewChanged(bool value)
     {
@@ -822,6 +915,8 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
 
         if (!SaveNewKey(login) || !await StoreSecretsAsync(repository.Id))
             return;
+        if (!await ApplyServerReadingAsync(provider, values, () => Task.FromResult<(string?, string?)>((passphrase ?? "", null))))
+            return;
         Result = new RepositoryEditorResult(repository, CreateNew);
     }
 
@@ -875,6 +970,8 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
         if (login is not null && !SaveNewKey(login))
             return;
         if (!await StoreSecretsAsync(repository.Id))
+            return;
+        if (!await ApplyServerReadingAsync(provider, repository.ProviderValues, () => ServerReadingPassphraseAsync(existing)))
             return;
 
         Result = new RepositoryEditorResult(repository, Created: false);

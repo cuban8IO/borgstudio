@@ -206,6 +206,19 @@ public sealed class ServerClient(ServerHttp http, string url, string? token, str
     public Task<SshKeyRegistration> SetSshKeyAsync(Guid repositoryId, string publicKey, CancellationToken cancellationToken) =>
         RequireAsync<SshKeyRegistration>(HttpMethod.Put, $"repositories/{repositoryId}/ssh-key", new { publicKey }, cancellationToken);
 
+    /// <summary>
+    /// Lets the server read the repository itself: it checks <paramref name="passphrase"/> by reading the archives, then
+    /// keeps it (encrypted). Only the owner and administrators may.
+    /// </summary>
+    /// <exception cref="ServerException" />
+    public Task StoreKeyAsync(Guid repositoryId, string passphrase, CancellationToken cancellationToken) =>
+        SendAsync<object>(HttpMethod.Put, $"repositories/{repositoryId}/key", new { passphrase }, cancellationToken);
+
+    /// <summary>Takes the server's access back: it deletes the stored passphrase.</summary>
+    /// <exception cref="ServerException" />
+    public Task RemoveKeyAsync(Guid repositoryId, CancellationToken cancellationToken) =>
+        SendAsync<object>(HttpMethod.Delete, $"repositories/{repositoryId}/key", null, cancellationToken);
+
     /// <exception cref="ServerException" />
     public Task ReportAsync(Guid repositoryId, object report, CancellationToken cancellationToken) =>
         SendAsync<object>(HttpMethod.Post, $"repositories/{repositoryId}/reports", report, cancellationToken);
@@ -322,7 +335,9 @@ public sealed record ServerRepository(
     ServerLastAccess? LastAccess,
     IReadOnlyList<ServerParticipant> Participants,
     bool IsMoving,
-    bool ParticipantsHidden)
+    bool ParticipantsHidden,
+    bool ServerReads = false,
+    bool CanManageServerReading = false)
 {
     public bool IsAppendOnly => Access == "appendOnly";
 
