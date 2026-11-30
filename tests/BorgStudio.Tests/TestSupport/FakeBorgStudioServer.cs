@@ -25,6 +25,12 @@ public sealed class FakeBorgStudioServer : HttpMessageHandler
     /// <summary>The repositories the account may use.</summary>
     public List<ServerRepository> Repositories { get; } = [];
 
+    /// <summary>The passphrase the server's borg opens the repositories with (it checks a stored one against it).</summary>
+    public string RepositoryPassphrase { get; set; } = "secret";
+
+    /// <summary>Repository id → the passphrase stored for the server to read it.</summary>
+    public Dictionary<Guid, string> StoredPassphrases { get; } = [];
+
     /// <summary>Repository id → the public key registered for this computer.</summary>
     public Dictionary<Guid, string> Keys { get; } = [];
 
@@ -57,7 +63,7 @@ public sealed class FakeBorgStudioServer : HttpMessageHandler
             SshUrl(id), used, quota, DateTimeOffset.UtcNow, "data", 400L << 30, null,
             participantsHidden ? null : new ServerLastAccess(new DateTimeOffset(2026, 11, 20, 8, 30, 0, TimeSpan.Zero), "bob", "laptop"),
             participantsHidden ? [] : [new ServerParticipant(isOwner ? "alice" : "bob", "full", true), new ServerParticipant("carol", "appendOnly", false)],
-            false, participantsHidden);
+            false, participantsHidden, ServerReads: false, CanManageServerReading: isOwner);
         Repositories.Add(repository);
         return repository;
     }
@@ -130,7 +136,18 @@ public sealed class FakeBorgStudioServer : HttpMessageHandler
             switch (parts)
             {
                 case [_, _] when request.Method == HttpMethod.Get:
-                    return Answer(repository);
+                    return Answer(repository with { ServerReads = StoredPassphrases.ContainsKey(id) });
+                case [_, _, "key"] when !repository.CanManageServerReading:
+                    return Error((HttpStatusCode)422, "rejected", "Only the owner and administrators may do that.");
+                case [_, _, "key"] when request.Method == HttpMethod.Put:
+                    var passphrase = body!["passphrase"]?.GetValue<string>() ?? "";
+                    if (passphrase != RepositoryPassphrase)
+                        return Error((HttpStatusCode)422, "rejected", "The passphrase does not open the repository.");
+                    StoredPassphrases[id] = passphrase;
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
+                case [_, _, "key"] when request.Method == HttpMethod.Delete:
+                    StoredPassphrases.Remove(id);
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
                 case [_, _, "ssh-key"] when request.Method == HttpMethod.Put:
                     Keys[id] = body!["publicKey"]!.GetValue<string>();
                     return Answer(new SshKeyRegistration(SshUrl(id), ssh));

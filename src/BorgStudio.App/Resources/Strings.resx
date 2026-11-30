@@ -3974,4 +3974,19 @@ Only confirm it if the certificate was renewed on purpose (compare under Setting
   <data name="ArchiveInProgressTitle" xml:space="preserve">
     <value>New archive is being created – {0}</value>
   </data>
+  <data name="ServerReadsLabel" xml:space="preserve">
+    <value>The server may read this repository (archives in its web interface)</value>
+  </data>
+  <data name="ServerReadsHint" xml:space="preserve">
+    <value>BorgStudio gives the server the passphrase; the server keeps it encrypted and reads the archives itself after every backup. Anyone who takes over the server can then read the backups. Keyfile repositories: store the key in the server's web interface.</value>
+  </data>
+  <data name="ServerReadsNotAllowed" xml:space="preserve">
+    <value>Only the repository's owner and the server's administrators can change this (BorgStudio Server 0.6 or newer).</value>
+  </data>
+  <data name="ServerReadsNeedsPassphrase" xml:space="preserve">
+    <value>Enter the passphrase above, so that the server can get it.</value>
+  </data>
+  <data name="ServerReadsSaving" xml:space="preserve">
+    <value>Telling the server …</value>
+  </data>
 </root>

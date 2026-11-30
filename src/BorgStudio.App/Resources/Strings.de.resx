@@ -3954,4 +3954,19 @@ Nur bestätigen, wenn das Zertifikat absichtlich erneuert wurde (Vergleich unter
   <data name="ArchiveInProgressTitle" xml:space="preserve">
     <value>Neues Archiv wird erstellt – {0}</value>
   </data>
+  <data name="ServerReadsLabel" xml:space="preserve">
+    <value>Der Server darf dieses Repository lesen (Archive in seiner Weboberfläche)</value>
+  </data>
+  <data name="ServerReadsHint" xml:space="preserve">
+    <value>BorgStudio gibt dem Server die Passphrase; der Server bewahrt sie verschlüsselt auf und liest die Archive nach jeder Sicherung selbst. Wer den Server übernimmt, kann die Sicherungen dann lesen. keyfile-Repositories: den Schlüssel in der Weboberfläche des Servers hinterlegen.</value>
+  </data>
+  <data name="ServerReadsNotAllowed" xml:space="preserve">
+    <value>Nur der Besitzer des Repositorys und die Admins des Servers können das ändern (ab BorgStudio Server 0.6).</value>
+  </data>
+  <data name="ServerReadsNeedsPassphrase" xml:space="preserve">
+    <value>Gib oben die Passphrase ein, damit der Server sie bekommen kann.</value>
+  </data>
+  <data name="ServerReadsSaving" xml:space="preserve">
+    <value>Sage dem Server Bescheid …</value>
+  </data>
 </root>

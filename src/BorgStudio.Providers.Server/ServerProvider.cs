@@ -100,6 +100,19 @@ public sealed partial class ServerProvider(ServerAccounts accounts, ServerHttp h
             ? ClientFor(Value(values, ServerKey)).GetRepositoryAsync(id, cancellationToken)
             : throw new ServerException(ServerProblem.NotFound, Strings.RepositoryNotFound);
 
+    /// <summary>
+    /// Lets the server read the repository with <paramref name="passphrase"/> (empty for an unencrypted one), or – with
+    /// <c>null</c> – takes that back.
+    /// </summary>
+    /// <exception cref="ServerException" />
+    public Task SetServerReadingAsync(IReadOnlyDictionary<string, string> values, string? passphrase, CancellationToken cancellationToken)
+    {
+        if (!Guid.TryParse(Value(values, RepositoryIdKey), out var id))
+            throw new ServerException(ServerProblem.NotFound, Strings.RepositoryNotFound);
+        var client = ClientFor(Value(values, ServerKey));
+        return passphrase is null ? client.RemoveKeyAsync(id, cancellationToken) : client.StoreKeyAsync(id, passphrase, cancellationToken);
+    }
+
     /// <summary>The page of the repository in the server's web interface.</summary>
     public static string? WebPage(IReadOnlyDictionary<string, string> values) =>
         ServerAddress.Normalize(Value(values, ServerKey)) is { } url && Guid.TryParse(Value(values, RepositoryIdKey), out var id)

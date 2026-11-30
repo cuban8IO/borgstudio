@@ -211,6 +211,60 @@ public sealed class ServerRepositoryFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task The_owner_lets_the_server_read_a_repository_from_the_editor()
+    {
+        var laptop = Server.AddRepository("laptop");
+        var shared = Server.AddRepository("shared", isOwner: false);
+
+        // Connecting with the switch on: the server gets the passphrase once borg opened the repository.
+        var editor = NewEditor();
+        var picker = await PairInEditorAsync(editor);
+        Assert.True(editor.CanChangeServerReads);
+        picker.SelectedRepository = picker.Repositories.Single(option => option.Repository!.Id == laptop.Id);
+        editor.Passphrase = "secret";
+        editor.StorageAsk = true;
+        editor.ServerReads = true;
+        _test.Borg.EncryptionMode = "repokey-blake2";
+        _test.Dialogs.ConfirmAnswers.Enqueue(true);
+        await editor.ConfirmCommand.ExecuteAsync(null);
+        Assert.Empty(editor.Errors);
+        Assert.Equal("secret", Server.StoredPassphrases[laptop.Id]);
+        var saved = editor.Result!.Repository;
+        _test.Store.Save([.. _test.Store.Load().Repositories, saved]);
+
+        // Editing shows it is on; switched off, the server deletes the passphrase.
+        var edit = new RepositoryEditorViewModel(_test.Services, FakeBorg.Installation, saved);
+        await edit.Loading;
+        Assert.True(edit.ServerReads);
+        Assert.False(edit.ServerReadsNotAllowed);
+        edit.ServerReads = false;
+        await edit.ConfirmCommand.ExecuteAsync(null);
+        Assert.Empty(edit.Errors);
+        Assert.Empty(Server.StoredPassphrases);
+
+        // On again: the passphrase is asked for each time (not kept here), and the server checks it.
+        var again = new RepositoryEditorViewModel(_test.Services, FakeBorg.Installation, saved);
+        await again.Loading;
+        again.ServerReads = true;
+        await again.ConfirmCommand.ExecuteAsync(null);
+        Assert.Contains(Strings.ServerReadsNeedsPassphrase, again.Errors);
+        again.Passphrase = "guess";
+        await again.ConfirmCommand.ExecuteAsync(null);
+        Assert.Contains(again.Errors, error => error.Contains("does not open", StringComparison.Ordinal));
+        again.Passphrase = "secret";
+        await again.ConfirmCommand.ExecuteAsync(null);
+        Assert.Empty(again.Errors);
+        Assert.Equal("secret", Server.StoredPassphrases[laptop.Id]);
+
+        // Someone else's repository: the switch stays as the server says.
+        var other = await ConnectAsync(shared);
+        var foreign = new RepositoryEditorViewModel(_test.Services, FakeBorg.Installation, other);
+        await foreign.Loading;
+        Assert.False(foreign.CanChangeServerReads);
+        Assert.True(foreign.ServerReadsNotAllowed);
+    }
+
+    [Fact]
     public async Task The_card_shows_access_usage_and_who_uses_it_and_pairing_again_registers_the_keys()
     {
         var laptop = Server.AddRepository("laptop", used: 5L << 30, quota: 50L << 30);
