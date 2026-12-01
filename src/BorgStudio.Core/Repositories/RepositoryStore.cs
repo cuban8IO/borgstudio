@@ -31,7 +31,7 @@ public sealed class RepositoryStore(string filePath)
 
         try
         {
-            var file = JsonSerializer.Deserialize<StoreFile>(File.ReadAllText(FilePath), JsonOptions);
+            var file = JsonSerializer.Deserialize<StoreFile>(ReadShared(FilePath), JsonOptions);
             return new RepositoryStoreLoadResult(file?.Repositories ?? []);
         }
         catch (JsonException)
@@ -42,14 +42,17 @@ public sealed class RepositoryStore(string filePath)
         }
     }
 
-    public void Save(IEnumerable<RepositoryConfig> repositories)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+    // Write next to the target and swap, so a crash never leaves a half-written file behind.
+    public void Save(IEnumerable<RepositoryConfig> repositories) =>
+        AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(new StoreFile { Repositories = [.. repositories] }, JsonOptions));
 
-        // Write next to the target and swap, so a crash never leaves a half-written file behind.
-        var temporary = FilePath + ".tmp";
-        File.WriteAllText(temporary, JsonSerializer.Serialize(new StoreFile { Repositories = [.. repositories] }, JsonOptions));
-        File.Move(temporary, FilePath, overwrite: true);
+    // Background work (e.g. reports to a BorgStudio Server) reads the list while the window saves it; on Windows a
+    // reader without delete sharing would make replacing the file fail.
+    private static string ReadShared(string path)
+    {
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
     }
 
     private sealed class StoreFile

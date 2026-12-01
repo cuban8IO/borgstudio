@@ -16,7 +16,11 @@ public static class AtomicFile
         {
             try
             {
-                File.Move(temporary, path, overwrite: true);
+                // Unlike a move, replacing also works while someone reads the old file with delete sharing.
+                if (File.Exists(path))
+                    File.Replace(temporary, path, destinationBackupFileName: null, ignoreMetadataErrors: true);
+                else
+                    File.Move(temporary, path);
                 return;
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException && attempt < 10)
