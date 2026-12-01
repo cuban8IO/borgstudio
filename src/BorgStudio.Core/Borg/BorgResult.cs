@@ -81,7 +81,14 @@ public sealed record BorgRepositoryInfo(string Id, string EncryptionMode, DateTi
 /// <summary>A progress update of <c>borg create</c> (sizes so far).</summary>
 /// <param name="DeduplicatedSize">What actually has to go into the repository (new data, compressed).</param>
 /// <param name="Path">The file borg is working on.</param>
-public sealed record BorgCreateProgress(long OriginalSize, long CompressedSize, long DeduplicatedSize, long Files, string? Path, bool Finished = false);
+public sealed record BorgCreateProgress(long OriginalSize, long CompressedSize, long DeduplicatedSize, long Files, string? Path, bool Finished = false)
+{
+    /// <summary>
+    /// Not progress: a BorgStudio Server maintains the repository and borg waits for it; the kind of maintenance
+    /// ("check", "verifydata", "prune", "delete", "compact"), or "" if the server did not say.
+    /// </summary>
+    public string? ServerMaintenance { get; init; }
+}
 
 /// <summary>The outcome of <c>borg create</c>.</summary>
 /// <param name="Warnings">What borg warned about, e.g. files it could not read.</param>
@@ -96,6 +103,11 @@ public sealed record BorgArchive(string Name, string Id, DateTimeOffset Start, T
 {
     /// <summary>The archive's comment (<c>borg create/recreate --comment</c>); <c>null</c> if it has none.</summary>
     public string? Comment { get; init; }
+
+    /// <summary>The computer and user that created the archive, as borg recorded them; <c>null</c> if borg did not say.</summary>
+    public string? Hostname { get; init; }
+
+    public string? Username { get; init; }
 }
 
 /// <param name="DeduplicatedSize">What only this archive needs in the repository (its share of the repository).</param>

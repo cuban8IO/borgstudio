@@ -173,7 +173,75 @@ public sealed class RunningTasksFlowTests : IDisposable
         Assert.Equal(BorgTexts.SkipReason(BackupSkipReason.OnBattery), seen[0].Waiting);
         Assert.Null(seen[^1].Waiting);
         Assert.Equal(("Documents", RunMarkerKind.Backup, job.Id), (seen[^1].Name, seen[^1].Kind, seen[^1].JobId));
+        // borg create's first report is written at once (a new phase), the next ones at most once a second.
+        Assert.Equal((BackupRunPhase.Backup, 1000L, 10L, "home/me/file1"),
+            (seen[^1].Progress!.Phase, seen[^1].Progress!.OriginalSize, seen[^1].Progress!.Files, seen[^1].Progress!.Path));
         Assert.Empty(Directory.GetFiles(Markers.Directory, "*.json"));
+    }
+
+    [Fact]
+    public async Task The_window_follows_a_backup_of_the_task_scheduler_in_the_archives_until_its_archive_is_there()
+    {
+        var job = Job() with
+        {
+            LastRun = new BackupRunSummary
+            {
+                Started = DateTimeOffset.Now.AddDays(-1), Duration = TimeSpan.FromMinutes(1), Outcome = BackupOutcome.Succeeded, OriginalSize = 4000,
+            },
+        };
+        _test.Jobs.Save([job]);
+        _test.Borg.Archives.Add(("Documents-host-2026-11-01", new DateTime(2026, 11, 1, 20, 0, 0)));
+        var main = new MainViewModel(_test.Services);
+        await main.CheckBorgCommand.ExecuteAsync(null);
+        main.ListedRepository = main.Repositories[0];
+
+        // A backup of another process (the oldest other one stands in for it), halfway through, going for a while.
+        var (other, started) = OtherRun(TimeSpan.FromMinutes(2));
+        var file = Path.Combine(Markers.Directory, "scheduled.json");
+        void Write(RunMarkerProgress? progress) => File.WriteAllText(file, JsonSerializer.Serialize(
+            new RunMarker(RunMarkerKind.Backup, "Documents", _repository.Id, job.Id, started, other.Id, Progress: progress)));
+        Directory.CreateDirectory(Markers.Directory);
+        Write(new RunMarkerProgress(BackupRunPhase.Backup, 2000, 200, 20, "home/me/file2"));
+        var running = DateTimeOffset.Now - started;
+        main.RefreshOtherRuns();
+
+        var task = Assert.Single(main.Tasks.Items);
+        Assert.Equal(RunningTaskState.Elsewhere, task.State);
+        Assert.Equal(0.5, task.Fraction, 3);
+        Assert.False(task.IsIndeterminate);
+
+        // "Anzeigen" opens the archives: the archive being created is shown with its progress; borg is not asked meanwhile.
+        task.ShowCommand.Execute(null);
+        Assert.Equal(MainViewModel.ArchivesTab, main.SelectedDetailsTab);
+        Assert.True(main.HasArchiveInProgress);
+        Assert.Equal(BorgTexts.Format(Strings.ArchiveInProgressTitle, "Documents"), main.ArchiveInProgressTitle);
+        Assert.True(main.HasArchiveInProgressSource);
+        Assert.Equal((20L, "home/me/file2", 0.5), (main.ArchiveInProgress!.Files, main.ArchiveInProgress.CurrentPath, main.ArchiveInProgress.Fraction));
+        Assert.True(main.ArchiveInProgress.Elapsed >= running - TimeSpan.FromSeconds(1));
+        Assert.False(main.RefreshArchivesCommand.CanExecute(null));
+
+        // Cleaning up afterwards.
+        Write(new RunMarkerProgress(BackupRunPhase.Pruning, 4000, 400, 40, null, PhaseFraction: 0.25));
+        main.RefreshOtherRuns();
+        Assert.Equal(RunPhase.Pruning, main.ArchiveInProgress.Phase);
+        Assert.True(main.ArchiveInProgress.IsCleanupPhase);
+        Assert.Equal(0.25, main.ArchiveInProgress.PhaseProgress.Fraction, 3);
+
+        // Done: the process recorded the run with the job and created the archive.
+        var finished = new BackupRunSummary
+        {
+            Started = started, Duration = TimeSpan.FromMinutes(3), Outcome = BackupOutcome.Succeeded, OriginalSize = 4000, Automatic = true,
+        };
+        _test.Jobs.UpdateLastRun(job.Id, finished);
+        _test.Borg.Archives.Add(("Documents-host-2026-11-29", new DateTime(2026, 11, 29, 0, 15, 0)));
+        File.Delete(file);
+        main.RefreshOtherRuns();
+        await main.ArchivesLoad;
+
+        Assert.Empty(main.Tasks.Items);
+        Assert.False(main.HasArchiveInProgress);
+        Assert.Equal(finished.Started, main.RepositoryJobs.Single().Job.LastRun!.Started);
+        Assert.Contains(main.Archives, archive => archive.Name == "Documents-host-2026-11-29");
     }
 
     [Fact]
@@ -182,11 +250,11 @@ public sealed class RunningTasksFlowTests : IDisposable
         _test.Jobs.Save([Job()]);
         var main = new MainViewModel(_test.Services);
         await main.CheckBorgCommand.ExecuteAsync(null);
-        // Another process that is alive (this test's parent will do), and one long gone.
-        var other = Process.GetProcesses().First(process => process.Id != Environment.ProcessId && CanSeeStart(process));
+        // Another process that is alive (the oldest other one will do), and one long gone.
+        var (other, started) = OtherRun(TimeSpan.Zero);
         Directory.CreateDirectory(Markers.Directory);
         File.WriteAllText(Path.Combine(Markers.Directory, "alive.json"), JsonSerializer.Serialize(
-            new RunMarker(RunMarkerKind.Backup, "Documents", _repository.Id, Guid.NewGuid(), DateTimeOffset.Now, other.Id)));
+            new RunMarker(RunMarkerKind.Backup, "Documents", _repository.Id, Guid.NewGuid(), started, other.Id)));
         File.WriteAllText(Path.Combine(Markers.Directory, "gone.json"), JsonSerializer.Serialize(
             new RunMarker(RunMarkerKind.Check, "Disk", _repository.Id, null, DateTimeOffset.Now, int.MaxValue - 7)));
 
@@ -206,15 +274,32 @@ public sealed class RunningTasksFlowTests : IDisposable
         Assert.Empty(main.Tasks.Items);
     }
 
-    private static bool CanSeeStart(Process process)
+    /// <summary>
+    /// The oldest other live process, and when a run of it started: <paramref name="ago"/> before now, but not before the
+    /// process itself – run markers only count as alive while their process is older than the run. On CI runners (started
+    /// from a snapshot) every process can look only seconds old, so no fixed age can be relied on.
+    /// </summary>
+    private static (Process Process, DateTimeOffset Started) OtherRun(TimeSpan ago)
+    {
+        var (process, start) = Process.GetProcesses()
+            .Where(process => process.Id != Environment.ProcessId)
+            .Select(process => (Process: process, Start: StartOf(process)))
+            .Where(candidate => candidate.Start is { } start && start <= DateTime.Now)
+            .OrderBy(candidate => candidate.Start)
+            .First();
+        var started = DateTimeOffset.Now - ago;
+        return (process, start!.Value > started.LocalDateTime ? new DateTimeOffset(start.Value) : started);
+    }
+
+    private static DateTime? StartOf(Process process)
     {
         try
         {
-            return process.StartTime < DateTime.Now && !process.HasExited;
+            return process.HasExited ? null : process.StartTime;
         }
         catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
         {
-            return false;
+            return null;
         }
     }
 

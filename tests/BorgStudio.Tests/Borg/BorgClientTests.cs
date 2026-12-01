@@ -141,6 +141,16 @@ public class BorgClientTests
     }
 
     [Fact]
+    public void A_BorgStudio_Servers_maintenance_notice_tells_what_runs()
+    {
+        Assert.Equal("check", BorgClient.ParseServerMaintenance(
+            "Remote: BorgStudio Server: waiting \u2013 maintenance of the repository is running (check, since 2026-11-30 01:00 UTC); the backup starts when it is done."));
+        Assert.Equal("", BorgClient.ParseServerMaintenance("Remote: BorgStudio Server: waiting for something else"));
+        Assert.Null(BorgClient.ParseServerMaintenance("Remote: Permission denied (publickey)."));
+        Assert.Null(BorgClient.ParseServerMaintenance("""{"type": "archive_progress", "original_size": 1}"""));
+    }
+
+    [Fact]
     public void Archives_of_borg_list_and_borg_info_are_read_newest_first()
     {
         // Trimmed output of borg 1.4: "list --json" has no statistics, "info --json --last" has them.
@@ -164,6 +174,8 @@ public class BorgClientTests
             """);
         var archive = Assert.Single(details);
         Assert.Equal(TimeSpan.FromSeconds(44.9), archive.Duration);
+        Assert.Equal(("nb", (string?)null), (archive.Hostname, archive.Username));
+        Assert.Null(listed[0].Hostname);
         Assert.Equal(new BorgArchiveStats(5000, 3000, 120, 42), archive.Stats);
 
         // borg 1.2 lists whole seconds: archives of the same second keep borg's order (oldest first), reversed.

@@ -271,6 +271,7 @@ public sealed partial class DashboardRowViewModel
         HealthReason.Missed => Strings.DashReasonMissed,
         HealthReason.MissedTwice => Strings.DashReasonMissedTwice,
         HealthReason.Overdue => Strings.DashReasonOverdue,
+        HealthReason.RepositoryBusy => Strings.DashReasonBusy,
         _ => "{0}",
     };
 

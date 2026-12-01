@@ -10,6 +10,7 @@ using BorgStudio.Core.Secrets;
 using BorgStudio.Core.Security;
 using BorgStudio.Core.Ssh;
 using BorgStudio.Plugins;
+using BorgStudio.Providers.Server;
 using BorgStudio.Providers.Usb;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -56,7 +57,13 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
         _borg = borg;
         _existing = existing;
         _otherRepositories = otherRepositories ?? [];
-        CheckSchedules.CollectionChanged += (_, _) => OnPropertyChanged(nameof(HasCheckSchedules));
+        CheckSchedules.CollectionChanged += (_, args) =>
+        {
+            OnPropertyChanged(nameof(HasCheckSchedules));
+            foreach (var added in args.NewItems?.OfType<ScheduleItemViewModel>() ?? [])
+                added.Changed += (_, _) => RefreshCheckConflicts();
+            RefreshCheckConflicts();
+        };
         _id = existing?.Id ?? Guid.NewGuid();
         _passphrases = new PassphraseStore(services);
         Dialogs = services.Dialogs;
@@ -66,6 +73,7 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
 
         if (existing is null)
         {
+            CanChangeServerReads = true;
             SelectedProvider = Providers.FirstOrDefault();
             PassphraseStorage = PassphraseMode.Vault;
             KeyChoice = SshKeyChoice.Generate;
@@ -103,7 +111,126 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
         CreateFields(SelectedProvider.Provider, existing.ProviderValues);
         Page = EditorPage.Details;
         RefreshKeys();
-        Loading = FindOutIfConvertibleAsync(existing);
+        Loading = Task.WhenAll(FindOutIfConvertibleAsync(existing), LoadServerReadingAsync(existing));
+    }
+
+    /// <summary>The passphrase the server gets when editing: as typed here, else as BorgStudio keeps it.</summary>
+    private async Task<(string? Passphrase, string? Error)> ServerReadingPassphraseAsync(RepositoryConfig existing)
+    {
+        if (Passphrase.Length > 0)
+            return (Passphrase, null);
+        if (existing.PassphraseMode == PassphraseMode.None)
+            return ("", null);
+        if (existing.PassphraseMode is not (PassphraseMode.Vault or PassphraseMode.Stored))
+            return (null, Strings.ServerReadsNeedsPassphrase);
+        var (stored, cancelled, error) = await _passphrases.GetAsync(existing, existing.PassphraseMode, Dialogs);
+        return error is not null || cancelled || stored is null ? (null, error ?? Strings.VaultNotUnlocked) : (stored, null);
+    }
+
+    /// <summary>Whether the server reads the repository already, and whether this account may change that.</summary>
+    private async Task LoadServerReadingAsync(RepositoryConfig existing)
+    {
+        if (SelectedProvider?.Provider is not ServerProvider server)
+            return;
+        try
+        {
+            var repository = await server.GetRepositoryAsync(existing.ProviderValues, CancellationToken.None);
+            _serverReadsInitially = ServerReads = repository.ServerReads;
+            CanChangeServerReads = repository.CanManageServerReading;
+        }
+        catch (ServerException)
+        {
+            CanChangeServerReads = false;
+        }
+        _serverReadsKnown = true;
+        OnPropertyChanged(nameof(ServerReadsNotAllowed));
+    }
+
+    /// <summary>
+    /// Lets the server read the repository (with the passphrase <paramref name="passphrase"/> gives) or takes that back,
+    /// if the choice changed; <c>false</c> with the reason in <see cref="Errors"/>.
+    /// </summary>
+    private async Task<bool> ApplyServerReadingAsync(IRepositoryProvider provider, IReadOnlyDictionary<string, string> values,
+        Func<Task<(string? Passphrase, string? Error)>> passphrase)
+    {
+        if (provider is not ServerProvider server || ServerReads == _serverReadsInitially)
+            return true;
+        Busy(Strings.ServerReadsSaving, operation: null);
+        try
+        {
+            var repository = await server.GetRepositoryAsync(values, CancellationToken.None);
+            if (!repository.CanManageServerReading)
+            {
+                Errors.Add(Strings.ServerReadsNotAllowed);
+                return false;
+            }
+
+            string? secret = null;
+            if (ServerReads)
+            {
+                var (value, error) = await passphrase();
+                if (error is not null)
+                {
+                    Errors.Add(error);
+                    return false;
+                }
+                secret = value ?? "";
+            }
+
+            await server.SetServerReadingAsync(values, secret, CancellationToken.None);
+            _serverReadsInitially = ServerReads;
+            return true;
+        }
+        catch (ServerException exception)
+        {
+            Errors.Add(exception.Message);
+            return false;
+        }
+    }
+
+    // --- BorgStudio Server: a paired server and a repository there ---
+
+    /// <summary>A repository on a BorgStudio Server.</summary>
+    public bool IsServer => SelectedProvider?.Provider is ServerProvider;
+
+    /// <summary>Adding: the paired servers and their repositories (<c>null</c> for other providers and when editing).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShowServerPicker))]
+    public partial ServerRepositoryPicker? Server { get; private set; }
+
+    public bool ShowServerPicker => Server is not null;
+
+    /// <summary>Editing: where the repository is ("backup.example.org · admin/laptop").</summary>
+    public string? ServerSummary => IsEditing && IsServer
+        ? BorgTexts.Format(Strings.ServerSummary,
+            ServerAddress.Display(_existing!.ProviderValues.GetValueOrDefault(ServerProvider.ServerKey) ?? ""),
+            _existing.ProviderValues.GetValueOrDefault(ServerProvider.RepositoryNameKey) ?? "")
+        : null;
+
+    public bool HasServerSummary => ServerSummary is not null;
+
+    /// <summary>
+    /// The server reads the repository itself with its passphrase (archives in its web interface, without reports). Off
+    /// by default; changed on the server when saving.
+    /// </summary>
+    [ObservableProperty]
+    public partial bool ServerReads { get; set; }
+
+    /// <summary>The account may switch it (owner, administrators); when editing only known once the server answered.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ServerReadsNotAllowed))]
+    public partial bool CanChangeServerReads { get; set; }
+
+    /// <summary>The server answered and does not let this account switch it.</summary>
+    public bool ServerReadsNotAllowed => _serverReadsKnown && !CanChangeServerReads;
+
+    private bool _serverReadsInitially;
+    private bool _serverReadsKnown;
+
+    partial void OnCreateNewChanged(bool value)
+    {
+        if (Server is not null)
+            Server.CreateNew = value;
     }
 
     // --- USB drive: backing up when it is attached ---
@@ -201,7 +328,8 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(NextCommand))]
-    [NotifyPropertyChangedFor(nameof(IsSsh), nameof(IsUsb), nameof(IsProvisioned), nameof(ShowInstallOptions), nameof(KeyGenerateText), nameof(IsSftpMount))]
+    [NotifyPropertyChangedFor(nameof(IsSsh), nameof(IsUsb), nameof(IsServer), nameof(IsProvisioned), nameof(ShowInstallOptions), nameof(KeyGenerateText),
+        nameof(IsSftpMount), nameof(ServerSummary), nameof(HasServerSummary))]
     public partial ProviderOptionViewModel? SelectedProvider { get; set; }
 
     // --- Page 2: details ---
@@ -533,6 +661,24 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
 
     public bool HasCheckSchedules => CheckSchedules.Count > 0;
 
+    /// <summary>Jobs of the repository whose schedules start together with the checks; <c>null</c> if none (or a new repository).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasCheckConflict))]
+    public partial string? CheckConflictText { get; private set; }
+
+    public bool HasCheckConflict => CheckConflictText is not null;
+
+    private void RefreshCheckConflicts()
+    {
+        if (_existing is null)
+            return;
+        var jobs = _services.Jobs.Load().Where(job => job.RepositoryId == _existing.Id).ToList();
+        CheckConflictText = BorgTexts.ScheduleConflicts([.. jobs
+            .Select(job => ScheduleConflicts.FirstShared(CheckSchedules.Select(schedule => schedule.ToSchedule()), job.Schedules, DateTime.Now)
+                is { } at ? new ScheduleConflict(job.Name, at) : null)
+            .OfType<ScheduleConflict>()]);
+    }
+
     [ObservableProperty]
     public partial bool CheckCatchUp { get; set; } = true;
 
@@ -647,6 +793,8 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
         var problems = new List<string>();
         if (string.IsNullOrWhiteSpace(Name))
             problems.Add(Strings.EditorNameRequired);
+        if (Server is not null)
+            problems.AddRange(Server.Validate());
         problems.AddRange(provider.Validate(values));
         if (IsSsh && StorageCapacity == -1)
             problems.Add(Strings.EditorCapacityInvalid);
@@ -767,6 +915,8 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
 
         if (!SaveNewKey(login) || !await StoreSecretsAsync(repository.Id))
             return;
+        if (!await ApplyServerReadingAsync(provider, values, () => Task.FromResult<(string?, string?)>((passphrase ?? "", null))))
+            return;
         Result = new RepositoryEditorResult(repository, CreateNew);
     }
 
@@ -820,6 +970,8 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
         if (login is not null && !SaveNewKey(login))
             return;
         if (!await StoreSecretsAsync(repository.Id))
+            return;
+        if (!await ApplyServerReadingAsync(provider, repository.ProviderValues, () => ServerReadingPassphraseAsync(existing)))
             return;
 
         Result = new RepositoryEditorResult(repository, Created: false);
@@ -1095,6 +1247,18 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
             .Select(field => new FieldViewModel(field, values?.GetValueOrDefault(field.Key)))
             .ToList();
         FillSecrets(provider);
+
+        Server = null;
+        if (provider is ServerProvider server && _existing is null)
+        {
+            var picker = new ServerRepositoryPicker(_services, server, () => Dialogs) { CreateNew = CreateNew };
+            picker.RepositoryChosen += (_, name) =>
+            {
+                if (string.IsNullOrWhiteSpace(Name))
+                    Name = name;
+            };
+            Server = picker;
+        }
     }
 
     /// <summary>
@@ -1129,6 +1293,10 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
                 values[key] = value;
         foreach (var field in Fields.Where(field => !field.IsSecret))
             values[field.Key] = field.Value.Trim();
+        // Adding on a BorgStudio Server: the chosen server and repository (or the one to create).
+        if (Server is not null && provider is ServerProvider)
+            foreach (var (key, value) in Server.Values(Name))
+                values[key] = value;
         return values;
     }
 

@@ -25,6 +25,7 @@ using BorgStudio.Providers.Hetzner;
 using BorgStudio.Providers.Local;
 using BorgStudio.Providers.NetworkDisk;
 using BorgStudio.Providers.RsyncNet;
+using BorgStudio.Providers.Server;
 using BorgStudio.Providers.Sftp;
 using BorgStudio.Providers.Ssh;
 using BorgStudio.Providers.Usb;
@@ -90,10 +91,18 @@ public partial class App : Application
         viewModel.DriveTick();
         var drives = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
         drives.Tick += (_, _) => viewModel.DriveTick();
-        // Runs the system's task scheduler started in processes of their own (for the list of running tasks).
-        viewModel.RefreshOtherRuns();
-        drives.Tick += (_, _) => viewModel.RefreshOtherRuns();
         drives.Start();
+        // Runs the system's task scheduler started in processes of their own (the list of running tasks, their progress).
+        viewModel.RefreshOtherRuns();
+        var otherRuns = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        otherRuns.Tick += (_, _) => viewModel.RefreshOtherRuns();
+        otherRuns.Start();
+
+        // Reports for BorgStudio Servers that could not be delivered yet: now and every hour.
+        viewModel.SendWaitingReports();
+        var reports = new DispatcherTimer { Interval = TimeSpan.FromHours(1) };
+        reports.Tick += (_, _) => viewModel.SendWaitingReports();
+        reports.Start();
 
         // The incoming webhook (if switched on, in background mode); it ends with the app.
         viewModel.ApplyTrigger();
@@ -109,14 +118,18 @@ public partial class App : Application
     /// <summary>The real services – for the window, and for runs without window (scheduled backups).</summary>
     public static AppServices CreateServices(IDialogService dialogs)
     {
-        // Built-in providers use the same plugin API as external ones.
-        var plugins = PluginCatalog.Load([new LocalProviderPlugin(), new UsbProviderPlugin(), new NetworkDiskProviderPlugin(), new SshProviderPlugin(), new SftpProviderPlugin(), new HetznerProviderPlugin(), new RsyncNetProviderPlugin(), new BorgBaseProviderPlugin()], AppPaths.PluginsDirectory);
         var vault = Vault.CreateDefault();
+        var keychain = SecretStores.CreateDefault();
+        // The servers this computer is paired with; their tokens are in the vault.
+        var servers = new ServerAccounts(Path.Combine(AppPaths.DataDirectory, "servers.json"),
+            new VaultServerSecrets(vault, keychain, Path.Combine(AppPaths.DataDirectory, "scheduled-access.key")));
+        // Built-in providers use the same plugin API as external ones.
+        var plugins = PluginCatalog.Load([new LocalProviderPlugin(), new UsbProviderPlugin(), new NetworkDiskProviderPlugin(), new SshProviderPlugin(), new SftpProviderPlugin(), new HetznerProviderPlugin(), new RsyncNetProviderPlugin(), new BorgBaseProviderPlugin(), new ServerProviderPlugin(servers)], AppPaths.PluginsDirectory);
         return new AppServices(
             BorgDetector.CreateDefault(),
             plugins,
             RepositoryStore.CreateDefault(),
-            SecretStores.CreateDefault(),
+            keychain,
             BorgClient.CreateDefault(),
             new SshNetService(),
             SshKeyStore.CreateDefault(),

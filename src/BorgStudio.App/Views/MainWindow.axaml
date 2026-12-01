@@ -452,6 +452,67 @@
                                                          IsVisible="{Binding SelectedRepository.IsSsh}" />
                                 </Grid>
 
+                                <!-- BorgStudio Server -->
+                                <Border Classes="card" IsVisible="{Binding HasServerCard}">
+                                    <Panel DataContext="{Binding ServerCard}">
+                                    <StackPanel Spacing="6" x:DataType="vm:ServerRepositoryCard">
+                                        <Grid ColumnDefinitions="*,Auto,Auto">
+                                            <TextBlock Text="{x:Static res:Strings.ServerCardHeader}" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                            <Button Grid.Column="1" Content="{x:Static res:Strings.ServerOpenInServer}" Command="{Binding OpenInServerCommand}"
+                                                    Margin="0,0,8,0" />
+                                            <Button Grid.Column="2" Content="{x:Static res:Strings.ServerRefresh}" Command="{Binding RefreshCommand}" />
+                                        </Grid>
+                                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto,Auto,Auto">
+                                            <Grid.Styles>
+                                                <Style Selector="TextBlock.label">
+                                                    <Setter Property="Opacity" Value="0.7" />
+                                                    <Setter Property="Margin" Value="0,2,16,2" />
+                                                </Style>
+                                                <Style Selector="SelectableTextBlock">
+                                                    <Setter Property="Margin" Value="0,2" />
+                                                    <Setter Property="TextWrapping" Value="Wrap" />
+                                                </Style>
+                                            </Grid.Styles>
+                                            <TextBlock Classes="label" Text="{x:Static res:Strings.ServerLabel}" />
+                                            <SelectableTextBlock Grid.Column="1" Text="{Binding ServerText}" />
+                                            <TextBlock Grid.Row="1" Classes="label" Text="{x:Static res:Strings.ServerRepositoryLabel}" />
+                                            <SelectableTextBlock Grid.Row="1" Grid.Column="1" Text="{Binding RepositoryText}" />
+                                            <TextBlock Grid.Row="2" Classes="label" Text="{x:Static res:Strings.ServerAccessLabel}" IsVisible="{Binding HasDetails}" />
+                                            <SelectableTextBlock Grid.Row="2" Grid.Column="1" Text="{Binding AccessText}" IsVisible="{Binding HasDetails}" />
+                                            <TextBlock Grid.Row="3" Classes="label" Text="{x:Static res:Strings.ServerUsageLabel}" IsVisible="{Binding HasDetails}" />
+                                            <StackPanel Grid.Row="3" Grid.Column="1" IsVisible="{Binding HasDetails}">
+                                                <SelectableTextBlock Text="{Binding UsageText}" />
+                                                <SelectableTextBlock Text="{Binding OwnerQuotaText}" FontSize="12" Opacity="0.8" IsVisible="{Binding HasOwnerQuota}" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Row="4" Classes="label" Text="{x:Static res:Strings.ServerDatastore}" IsVisible="{Binding HasDetails}" />
+                                            <SelectableTextBlock Grid.Row="4" Grid.Column="1" Text="{Binding DatastoreText}" IsVisible="{Binding HasDetails}" />
+                                            <TextBlock Grid.Row="5" Classes="label" Text="{x:Static res:Strings.ServerParticipantsLabel}" IsVisible="{Binding HasDetails}" />
+                                            <SelectableTextBlock Grid.Row="5" Grid.Column="1" Text="{Binding ParticipantsText}" IsVisible="{Binding HasDetails}" />
+                                            <TextBlock Grid.Row="6" Classes="label" Text="{x:Static res:Strings.ServerLastAccessLabel}" IsVisible="{Binding HasLastAccess}" />
+                                            <SelectableTextBlock Grid.Row="6" Grid.Column="1" Text="{Binding LastAccessText}" IsVisible="{Binding HasLastAccess}" />
+                                        </Grid>
+                                        <TextBlock Text="{x:Static res:Strings.ServerMoving}" IsVisible="{Binding HasMoving}" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource WarningBorder}" />
+                                        <SelectableTextBlock Text="{Binding ServerCheckText}" IsVisible="{Binding HasServerCheck}" TextWrapping="Wrap"
+                                                             Classes.failed="{Binding ServerCheckFailed}">
+                                            <SelectableTextBlock.Styles>
+                                                <Style Selector="SelectableTextBlock.failed">
+                                                    <Setter Property="Foreground" Value="{DynamicResource ErrorForeground}" />
+                                                </Style>
+                                            </SelectableTextBlock.Styles>
+                                        </SelectableTextBlock>
+                                        <TextBlock Text="{Binding MaintenanceText}" IsVisible="{Binding HasMaintenance}" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource WarningBorder}" />
+                                        <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoading}" />
+                                        <StackPanel Spacing="6" IsVisible="{Binding HasProblem}">
+                                            <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" Foreground="{DynamicResource ErrorForeground}" />
+                                            <Button Content="{x:Static res:Strings.ServerRepair}" Command="{Binding RepairCommand}" IsVisible="{Binding CanRepair}"
+                                                    Classes="accent" />
+                                        </StackPanel>
+                                    </StackPanel>
+                                    </Panel>
+                                </Border>
+
                                 <!-- Storage -->
                                 <Border Classes="card">
                                     <StackPanel Spacing="6">
@@ -654,6 +715,8 @@
                                         <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding CurrentBackup.CurrentPath}"
                                                    TextTrimming="LeadingCharacterEllipsis" />
                                     </Grid>
+                                    <TextBlock Text="{Binding CurrentBackup.ServerWaitingText}" TextWrapping="Wrap"
+                                               IsVisible="{Binding CurrentBackup.HasServerWaiting}" Foreground="{DynamicResource WarningBorder}" />
                                     <SelectableTextBlock Text="{Binding CurrentBackup.ResultText}" TextWrapping="Wrap"
                                                          IsVisible="{Binding CurrentBackup.HasResult}" />
                                     <ItemsControl ItemsSource="{Binding CurrentBackup.WarningsShown}" IsVisible="{Binding CurrentBackup.HasWarnings}">
@@ -759,6 +822,47 @@
                             </WrapPanel>
 
                             <StackPanel DockPanel.Dock="Top" Spacing="4" Margin="0,0,0,8">
+                                <!-- The archive a backup creates now (the window's own, or one of the task scheduler) -->
+                                <Border Classes="card" Margin="0,0,0,4" IsVisible="{Binding HasArchiveInProgress}">
+                                    <StackPanel Spacing="8">
+                                        <Grid ColumnDefinitions="*,Auto">
+                                            <StackPanel Spacing="2">
+                                                <TextBlock Text="{Binding ArchiveInProgressTitle}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Text="{Binding ArchiveInProgress.StatusText}" FontSize="12" Opacity="0.8" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="1" Text="{Binding ArchiveInProgressSource}" IsVisible="{Binding HasArchiveInProgressSource}"
+                                                       FontSize="12" Opacity="0.7" Margin="12,0,0,0" />
+                                        </Grid>
+                                        <ProgressBar Minimum="0" Maximum="1" Value="{Binding ArchiveInProgress.Fraction}"
+                                                     IsIndeterminate="{Binding ArchiveInProgress.IsIndeterminate}"
+                                                     IsVisible="{Binding ArchiveInProgress.IsBackupPhase}" />
+                                        <Panel IsVisible="{Binding ArchiveInProgress.IsCleanupPhase}">
+                                            <views:ProgressPanel DataContext="{Binding ArchiveInProgress.PhaseProgress}" />
+                                        </Panel>
+                                        <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto" IsVisible="{Binding ArchiveInProgress.IsBackupPhase}">
+                                            <Grid.Styles>
+                                                <Style Selector="TextBlock">
+                                                    <Setter Property="FontSize" Value="12" />
+                                                    <Setter Property="Margin" Value="0,0,16,4" />
+                                                </Style>
+                                                <Style Selector="TextBlock.label">
+                                                    <Setter Property="Opacity" Value="0.7" />
+                                                </Style>
+                                            </Grid.Styles>
+                                            <TextBlock Classes="label" Text="{x:Static res:Strings.BackupLabelProcessed}" />
+                                            <TextBlock Grid.Column="1" Text="{Binding ArchiveInProgress.ProcessedText}" />
+                                            <TextBlock Grid.Row="1" Classes="label" Text="{x:Static res:Strings.BackupLabelUpload}" />
+                                            <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ArchiveInProgress.UploadText}" />
+                                            <TextBlock Grid.Row="2" Classes="label" Text="{x:Static res:Strings.BackupLabelElapsed}" />
+                                            <TextBlock Grid.Row="2" Grid.Column="1" Text="{Binding ArchiveInProgress.ElapsedText}" />
+                                            <TextBlock Grid.Row="3" Classes="label" Text="{x:Static res:Strings.BackupLabelRemaining}" />
+                                            <TextBlock Grid.Row="3" Grid.Column="1" Text="{Binding ArchiveInProgress.RemainingText}" />
+                                            <TextBlock Grid.Row="4" Classes="label" Text="{x:Static res:Strings.BackupLabelCurrent}" />
+                                            <TextBlock Grid.Row="4" Grid.Column="1" Text="{Binding ArchiveInProgress.CurrentPath}"
+                                                       TextTrimming="LeadingCharacterEllipsis" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Border>
                                 <Panel IsVisible="{Binding IsLoadingArchives}">
                                     <views:ProgressPanel DataContext="{Binding ArchivesProgress}" />
                                 </Panel>

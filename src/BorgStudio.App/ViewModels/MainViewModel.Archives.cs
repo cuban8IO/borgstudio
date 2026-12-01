@@ -84,6 +84,7 @@ public partial class MainViewModel
 
     partial void OnIsBackupRunningChanged(bool value)
     {
+        RefreshArchiveInProgress();
         NotifyArchiveCommands();
         RaiseBackgroundStateChanged();
         // borg waits for the repository lock, so the tab may have been opened during the backup without checking.
@@ -164,6 +165,7 @@ public partial class MainViewModel
     // borg locks the repository during a backup; other borg calls wait.
     private bool CanLoadArchives() =>
         !IsLoadingArchives && !IsBackupRunning && !IsWorking && SelectedRepository?.Location is not null
+        && !IsWorkedOnElsewhere(SelectedRepository.Config.Id)
         && Borg is { Support: BorgSupport.Supported };
 
     [RelayCommand(CanExecute = nameof(CanLoadMoreDetails))]
@@ -244,7 +246,15 @@ public partial class MainViewModel
                 if (refresh && index >= newest)
                     details = null;
                 // Name and comment as borg lists them now (renaming keeps the id; the sizes stay valid).
-                Archives.Add(NewArchiveItem(item, details is null ? archive : details with { Name = archive.Name, Comment = archive.Comment }));
+                Archives.Add(NewArchiveItem(item, details is null
+                    ? archive
+                    : details with
+                    {
+                        Name = archive.Name,
+                        Comment = archive.Comment,
+                        Hostname = archive.Hostname ?? details.Hostname,
+                        Username = archive.Username ?? details.Username,
+                    }));
             }
             _shownOf = _archivesOf = repositoryId;
             SelectedArchive = Archives.FirstOrDefault(archive => archive.Archive.Id == selected);
@@ -323,8 +333,20 @@ public partial class MainViewModel
         UpdateArchivesStatus();
     }
 
-    private void SaveArchiveCache(Guid repositoryId) =>
-        _services.Archives.Save(repositoryId, [.. Archives.Select(archive => archive.Archive)]);
+    /// <summary>
+    /// Keeps the archives for the next start and – for a service that keeps the archive list (BorgStudio Server, which
+    /// cannot read the repository) – reports them if they changed since the last report (names, comments, details).
+    /// </summary>
+    private void SaveArchiveCache(Guid repositoryId)
+    {
+        IReadOnlyList<BorgArchive> archives = [.. Archives.Select(archive => archive.Archive)];
+        _services.Archives.Save(repositoryId, archives);
+        _ = Task.Run(async () =>
+        {
+            if (_services.Reports.AddArchiveList(repositoryId, archives, DateTimeOffset.Now))
+                await _services.SendReportsAsync();
+        });
+    }
 
     private ArchiveItemViewModel NewArchiveItem(RepositoryItemViewModel item, BorgArchive archive)
     {

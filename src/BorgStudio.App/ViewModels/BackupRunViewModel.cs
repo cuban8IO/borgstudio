@@ -44,10 +44,12 @@ public sealed partial class BackupRunViewModel : ObservableObject
     private readonly DateTimeOffset _started;
     private readonly Queue<(DateTimeOffset At, long Original, long Deduplicated)> _samples = new();
 
-    public BackupRunViewModel(BackupJob job, TimeProvider? time = null, bool cleanupOnly = false, bool restoreTestOnly = false)
+    /// <param name="started">When it started, if before now (a run of another process the window follows).</param>
+    public BackupRunViewModel(BackupJob job, TimeProvider? time = null, bool cleanupOnly = false, bool restoreTestOnly = false,
+        DateTimeOffset? started = null)
     {
         _time = time ?? TimeProvider.System;
-        _started = _time.GetUtcNow();
+        _started = started ?? _time.GetUtcNow();
         JobId = job.Id;
         JobName = job.Name;
         IsCleanupOnly = cleanupOnly;
@@ -125,6 +127,13 @@ public sealed partial class BackupRunViewModel : ObservableObject
 
     [ObservableProperty]
     public partial string? CurrentPath { get; private set; }
+
+    /// <summary>The BorgStudio Server maintains the repository: borg waits (this says why); <c>null</c> otherwise.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasServerWaiting))]
+    public partial string? ServerWaitingText { get; private set; }
+
+    public bool HasServerWaiting => ServerWaitingText is not null;
 
     /// <summary>How much the run will read in total (from the last run or a scan of the sources); <c>null</c> while unknown.</summary>
     [ObservableProperty]
@@ -260,6 +269,22 @@ public sealed partial class BackupRunViewModel : ObservableObject
     {
         if (!IsRunning)
             return;
+
+        // The server checks or cleans up the repository: the backup starts when that is done.
+        if (progress.ServerMaintenance is { } maintenance)
+        {
+            ServerWaitingText = BorgTexts.Format(Strings.BackupWaitingForServer, ServerTexts.Maintenance(maintenance));
+            return;
+        }
+
+        ServerWaitingText = null;
+
+        // borg create reports: the command before the backup is done.
+        if (Phase == RunPhase.HookBefore)
+        {
+            PhaseProgress.Stop();
+            Phase = RunPhase.Backup;
+        }
 
         var now = _time.GetUtcNow();
         OriginalSize = progress.OriginalSize;

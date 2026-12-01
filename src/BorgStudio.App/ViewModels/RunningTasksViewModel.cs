@@ -193,8 +193,11 @@ public sealed partial class RunningTasksViewModel : ObservableObject
     /// <summary>Replaces the runs of the system's task scheduler.</summary>
     public void SetElsewhere(IEnumerable<RunningTaskViewModel> elsewhere)
     {
+        var replaced = _elsewhere;
         _elsewhere = [.. elsewhere];
         Update();
+        foreach (var task in replaced)
+            task.Dispose();
     }
 
     private void OnTaskChanged(object? sender, EventArgs e) => Update();
