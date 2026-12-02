@@ -35,7 +35,7 @@ public sealed class RepositoryChecks(AppServices services)
     public async Task<CheckRecord?> CheckAfterBackupAsync(RepositoryConfig repository, UnattendedAccess access, IBackupRunReport? report,
         CancellationToken cancellationToken = default)
     {
-        if (!repository.Check.IsDueAfterBackup(Store.LastVerdict(repository.Id), DateTimeOffset.Now))
+        if (!repository.ActiveCheck.IsDueAfterBackup(Store.LastVerdict(repository.Id), DateTimeOffset.Now))
             return null;
         return await RunAsync(repository, access, CheckDepth.Normal, automatic: true, report, TimeSpan.Zero, cancellationToken);
     }

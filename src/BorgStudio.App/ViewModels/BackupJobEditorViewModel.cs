@@ -258,6 +258,9 @@ public sealed partial class BackupJobEditorViewModel : ViewModelBase
     /// <summary>"Backs up into „NAS“".</summary>
     public string RepositoryTitle => BorgTexts.Format(Strings.JobEditorRepository, _repository.Name);
 
+    /// <summary>The repository's BorgStudio Server cleans up: the rule here goes to it (and nothing is pruned on this computer).</summary>
+    public bool ServerCleansUp => _repository.MaintainedByServer;
+
     public BackupJob? Result { get; private set; }
 
     public event EventHandler? CloseRequested;

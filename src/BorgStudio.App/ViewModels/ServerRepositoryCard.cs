@@ -113,6 +113,26 @@ public sealed partial class ServerRepositoryCard : ObservableObject
     /// <summary>Raised after pairing again worked (the main window reloads its repositories' state).</summary>
     public event EventHandler? Repaired;
 
+    /// <summary>The server cleans up and checks the repository (it has the passphrase); <c>null</c> until it answered.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMaintainedText))]
+    public partial bool? ServerMaintains { get; private set; }
+
+    /// <summary>"The server cleans up and checks this repository." – when it does.</summary>
+    public bool HasMaintainedText => ServerMaintains == true;
+
+    /// <summary>BorgStudio cleans up itself, and this account may hand it to the server: a hint with a button.</summary>
+    [ObservableProperty]
+    public partial bool CanHandOver { get; private set; }
+
+    /// <summary>Raised with what the server said: whether it maintains the repository (the window keeps it with the repository).</summary>
+    public event EventHandler<bool>? MaintenanceKnown;
+
+    /// <summary>The user wants the server to take over (the window opens the repository's editor).</summary>
+    public event EventHandler? HandOverRequested;
+
+    private CancellationTokenSource? _following;
+
     public async Task LoadAsync()
     {
         IsLoading = true;
@@ -122,6 +142,9 @@ public sealed partial class ServerRepositoryCard : ObservableObject
             Show(repository);
             Problem = null;
             CanRepair = false;
+            ServerMaintains = repository.ServerReads;
+            CanHandOver = !repository.ServerReads && repository.CanManageServerReading;
+            MaintenanceKnown?.Invoke(this, repository.ServerReads);
         }
         catch (ServerException exception)
         {
@@ -172,6 +195,66 @@ public sealed partial class ServerRepositoryCard : ObservableObject
 
     [RelayCommand]
     private Task RefreshAsync() => LoadAsync();
+
+    [RelayCommand]
+    private void HandOver() => HandOverRequested?.Invoke(this, EventArgs.Empty);
+
+    /// <summary>
+    /// Has the server check the repository and follows it on the card until its result is there (it waits for backups,
+    /// so it may start later). <c>null</c> when it was queued, else why not.
+    /// </summary>
+    public async Task<string?> StartCheckAsync(bool verifyData)
+    {
+        try
+        {
+            var before = (await _provider.GetRepositoryAsync(_repository.ProviderValues, CancellationToken.None)).LastServerCheck?.At;
+            await _provider.StartServerCheckAsync(_repository.ProviderValues, verifyData, CancellationToken.None);
+            MaintenanceText = Strings.ServerCheckQueued;
+            _following?.Cancel();
+            _following = new CancellationTokenSource();
+            _ = FollowCheckAsync(before, _following.Token);
+            return null;
+        }
+        catch (ServerException exception)
+        {
+            return exception.Message;
+        }
+    }
+
+    /// <summary>Reloads the card every few seconds until the server's check has a newer result (at most a day).</summary>
+    private async Task FollowCheckAsync(DateTimeOffset? before, CancellationToken cancellationToken)
+    {
+        var until = DateTimeOffset.Now.AddDays(1);
+        while (!cancellationToken.IsCancellationRequested && DateTimeOffset.Now < until)
+        {
+            try
+            {
+                await Task.Delay(FollowInterval, cancellationToken);
+                var repository = await _provider.GetRepositoryAsync(_repository.ProviderValues, cancellationToken);
+                Show(repository);
+                if (repository.LastServerCheck is { } check && check.At != before && repository.MaintenanceRunning is null)
+                {
+                    CheckFinished?.Invoke(this, check);
+                    return;
+                }
+                MaintenanceText ??= Strings.ServerCheckQueued;
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            catch (ServerException)
+            {
+                // Unreachable for a moment: keep following.
+            }
+        }
+    }
+
+    /// <summary>How often a check on the server is followed; tests make it short.</summary>
+    public static TimeSpan FollowInterval { get; set; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>Raised when the check started here has its result.</summary>
+    public event EventHandler<ServerCheck>? CheckFinished;
 
     [RelayCommand]
     private Task OpenInServerAsync() => WebPage is null ? Task.CompletedTask : _dialogs.OpenUrlAsync(WebPage);

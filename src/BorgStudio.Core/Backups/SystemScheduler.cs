@@ -35,7 +35,7 @@ public sealed record ScheduledTask(string Id, string Description, IReadOnlyList<
             [ScheduledArguments.RunJob, job.Id.ToString()]);
 
     public static ScheduledTask ForCheck(RepositoryConfig repository) =>
-        new(SystemScheduler.CheckId(repository.Id), $"BorgStudio: check of repository \"{repository.Name}\"", repository.Check.Schedules,
+        new(SystemScheduler.CheckId(repository.Id), $"BorgStudio: check of repository \"{repository.Name}\"", repository.ActiveCheck.Schedules,
             repository.Check.CatchUp, [ScheduledArguments.CheckRepository, repository.Id.ToString()]);
 
     public static ScheduledTask DailyCheck(TimeOnly time) =>
@@ -46,7 +46,7 @@ public sealed record ScheduledTask(string Id, string Description, IReadOnlyList<
     public static List<ScheduledTask> All(IEnumerable<BackupJob> jobs, IEnumerable<RepositoryConfig>? repositories, TimeOnly? dailyCheck)
     {
         List<ScheduledTask> tasks = [.. jobs.Where(job => job.IsScheduled).Select(ForJob)];
-        tasks.AddRange((repositories ?? []).Where(repository => repository.Check.IsScheduled).Select(ForCheck));
+        tasks.AddRange((repositories ?? []).Where(repository => repository.ActiveCheck.IsScheduled).Select(ForCheck));
         if (dailyCheck is { } time)
             tasks.Add(DailyCheck(time));
         return tasks;

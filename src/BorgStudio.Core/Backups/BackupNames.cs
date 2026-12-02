@@ -23,6 +23,24 @@ public static class BackupNames
     public static string ArchiveGlob(string jobName) => $"{ArchivePrefix(jobName)}-{{hostname}}-*";
 
     /// <summary>
+    /// What <see cref="ArchiveGlob"/> means for a server that cleans up: "Documents-laptop-" from an archive the job created
+    /// ("Documents-laptop-2026-12-02T10:00:00") – borg filled in the host name, so it is the one borg uses here.
+    /// <c>null</c> if the name is not one of the job's.
+    /// </summary>
+    public static string? RulePrefix(string jobName, string archiveName)
+    {
+        var prefix = ArchivePrefix(jobName) + "-";
+        const int TimeLength = 19; // 2026-12-02T10:00:00
+        if (!archiveName.StartsWith(prefix, StringComparison.Ordinal) || archiveName.Length < prefix.Length + 2 + TimeLength)
+            return null;
+        var time = archiveName[^TimeLength..];
+        if (!DateTime.TryParseExact(time, "yyyy-MM-dd'T'HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.None, out _) || archiveName[^(TimeLength + 1)] != '-')
+            return null;
+        return archiveName[..^TimeLength];
+    }
+
+    /// <summary>
     /// What an archive kept for good starts with: it no longer fits <see cref="ArchiveGlob"/>, so its job's clean-up leaves it
     /// alone (on every computer – the name is in the repository).
     /// </summary>

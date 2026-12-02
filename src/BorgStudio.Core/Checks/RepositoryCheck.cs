@@ -57,6 +57,8 @@ public sealed record CheckRecord(DateTimeOffset Started, TimeSpan Duration, Chec
 /// <summary>When a repository is checked by itself – always a normal check (a thorough one only by hand).</summary>
 public sealed record CheckPolicy
 {
+    /// <summary>No checks by themselves.</summary>
+    public static CheckPolicy None { get; } = new();
     /// <summary>After a backup to the repository, if it was not checked for <see cref="IntervalDays"/>.</summary>
     public bool AfterBackup { get; init; }
 

@@ -75,6 +75,16 @@ public sealed record RepositoryConfig
     /// <summary>When the repository is checked by itself (<c>borg check</c>).</summary>
     public Checks.CheckPolicy Check { get; init; } = new();
 
+    /// <summary>
+    /// The BorgStudio Server cleans up and checks the repository (it has the passphrase): BorgStudio neither prunes,
+    /// compacts nor checks it by itself, and <see cref="Check"/> rests until this is off again.
+    /// </summary>
+    public bool MaintainedByServer { get; init; }
+
+    /// <summary>The checks BorgStudio runs by itself: none while the server maintains the repository.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Checks.CheckPolicy ActiveCheck => MaintainedByServer ? Checks.CheckPolicy.None : Check;
+
     /// <summary>Backing up when the drive is attached (USB drive repositories).</summary>
     public PlugInBackup PlugIn { get; init; } = new();
 

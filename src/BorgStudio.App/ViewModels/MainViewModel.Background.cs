@@ -133,7 +133,7 @@ public partial class MainViewModel
                     _dueJobs.Enqueue(new QueuedRun(job.Id, Triggered: false));
             }
             var checks = CheckStore;
-            foreach (var repository in Repositories.Select(item => item.Config).Where(config => config.Check.IsScheduled))
+            foreach (var repository in Repositories.Select(item => item.Config).Where(config => config.ActiveCheck.IsScheduled))
             {
                 var policy = repository.Check;
                 var due = since is { } last

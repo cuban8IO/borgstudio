@@ -147,10 +147,16 @@ it follows the system language (English if that is neither) or the choice under 
   and the last access (unless the server hides that) and opens it in the server's web interface. After every backup,
   check, prune and compact BorgStudio reports borg's figures for the server's statistics, and after backups and
   listing archives the archive list (names, times, sizes – no keys); what cannot be delivered (server unreachable,
-  vault locked) is sent later. *Let the server read this repository* in the editor (owners and administrators) stores
-  the passphrase on the server, encrypted with the server's keys; the server then reads, browses
-  and maintains the repository itself. While the server checks, prunes or compacts the repository, a backup waits and
-  says so; the repository's page shows the server's last check and running maintenance. A pairing revoked on the server is shown with *Pair again*, which
+  vault locked) is sent later. *Who cleans up and checks the repository?* in the editor – suggested: *the BorgStudio
+  Server* (owners and administrators choose; shares follow the owner) – stores the passphrase on the server, encrypted
+  with the server's keys; the server then reads, browses, cleans up and checks the repository itself, also while this
+  computer is off. BorgStudio then neither prunes, compacts nor checks it (its check settings rest, the system's
+  scheduler drops their entry); after each backup – and when a job is saved – it hands the server the job's clean-up rule
+  for the archives it created here (`<job>-<computer>-`), and *Check* starts the check on the server. The server's choice
+  is kept in `repositories.json` (`maintainedByServer`), so scheduled runs know it when the server cannot be asked; taken
+  back on the server, the next backup cleans up here again. *This computer* keeps the passphrase here only, and the
+  server's card offers to hand it over later. While the server checks, prunes or compacts the repository, a backup waits
+  and says so; the repository's page shows the server's last check and running maintenance. A pairing revoked on the server is shown with *Pair again*, which
   registers the keys of this computer's repositories there again. *Settings → BorgStudio Server* lists the paired
   servers; unpairing also ends the access on the server.
 - **USB or external drive:** the repository is found by its borg repository ID wherever the drive is attached – where
@@ -260,6 +266,14 @@ Every pull request adds its change to the **Unreleased** section of the changelo
 section gets the new version number.
 
 ## Changelog
+
+### Unreleased
+
+**Added**
+- The BorgStudio Server can clean up and check repositories instead of BorgStudio: the editor asks who does it (suggested:
+  the server); the server gets the passphrase, the check interval and the clean-up rules of the jobs, *Check* runs on the
+  server, and the server's card offers to hand over a repository BorgStudio maintains itself. Plugin API:
+  `IRepositoryMaintainer`. Needs BorgStudio Server 0.7 or newer.
 
 ### 0.6.0 – 2026-11-30
 

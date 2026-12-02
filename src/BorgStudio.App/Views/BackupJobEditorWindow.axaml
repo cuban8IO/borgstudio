@@ -206,6 +206,8 @@
                 <!-- Clean-up -->
                 <StackPanel Spacing="6">
                     <TextBlock Text="{x:Static res:Strings.JobEditorCleanup}" FontWeight="SemiBold" />
+                    <TextBlock Text="{x:Static res:Strings.JobEditorServerCleansUp}" IsVisible="{Binding ServerCleansUp}" FontSize="12" Opacity="0.7"
+                               TextWrapping="Wrap" />
                     <CheckBox IsChecked="{Binding CleanUp}">
                         <TextBlock Text="{x:Static res:Strings.JobEditorCleanupEnabled}" TextWrapping="Wrap" />
                     </CheckBox>

@@ -3974,11 +3974,53 @@ Only confirm it if the certificate was renewed on purpose (compare under Setting
   <data name="ArchiveInProgressTitle" xml:space="preserve">
     <value>New archive is being created – {0}</value>
   </data>
-  <data name="ServerReadsLabel" xml:space="preserve">
-    <value>The server may read this repository (archives in its web interface)</value>
+  <data name="MaintainerQuestion" xml:space="preserve">
+    <value>Who cleans up and checks the repository?</value>
   </data>
-  <data name="ServerReadsHint" xml:space="preserve">
-    <value>BorgStudio gives the server the passphrase; the server keeps it encrypted and reads the archives itself after every backup. Anyone who takes over the server can then read the backups. Keyfile repositories: store the key in the server's web interface.</value>
+  <data name="MaintainerServer" xml:space="preserve">
+    <value>The BorgStudio Server (recommended)</value>
+  </data>
+  <data name="MaintainerServerHint" xml:space="preserve">
+    <value>BorgStudio gives the server the passphrase; it keeps it encrypted, removes old archives by the rules of the backup jobs, checks the repository and shows the archives in its web interface – also when this computer is off. Anyone who takes over the server can then read the backups. Keyfile repositories: store the key in the server's web interface.</value>
+  </data>
+  <data name="MaintainerClient" xml:space="preserve">
+    <value>This computer</value>
+  </data>
+  <data name="MaintainerClientHint" xml:space="preserve">
+    <value>The passphrase stays here only; BorgStudio cleans up after backups and checks as set under "Checks".</value>
+  </data>
+  <data name="EditorChecksRest" xml:space="preserve">
+    <value>The BorgStudio Server checks this repository (its schedule is set on the server). These settings rest until this computer takes over again.</value>
+  </data>
+  <data name="ServerMaintains" xml:space="preserve">
+    <value>The server cleans up and checks this repository (by the rules of the backup jobs); BorgStudio does not prune or check it itself.</value>
+  </data>
+  <data name="ServerHandOverHint" xml:space="preserve">
+    <value>BorgStudio cleans up and checks this repository itself. The server can take that over – also while this computer is off. It gets the passphrase for that.</value>
+  </data>
+  <data name="ServerHandOver" xml:space="preserve">
+    <value>Let the server take over …</value>
+  </data>
+  <data name="ServerCheckQueued" xml:space="preserve">
+    <value>Check on the server requested – it starts as soon as no backup uses the repository.</value>
+  </data>
+  <data name="ServerCheckStarted" xml:space="preserve">
+    <value>The server checks "{0}"; the result appears on the server's card.</value>
+  </data>
+  <data name="ServerCheckOkResult" xml:space="preserve">
+    <value>The server checked "{0}": no problems found.</value>
+  </data>
+  <data name="ServerCheckFailedResult" xml:space="preserve">
+    <value>The server checked "{0}" and found problems – see the server's card.</value>
+  </data>
+  <data name="CheckPlanServer" xml:space="preserve">
+    <value>Checked by the BorgStudio Server (its schedule is set on the server).</value>
+  </data>
+  <data name="JobEditorServerCleansUp" xml:space="preserve">
+    <value>The BorgStudio Server cleans up this repository: it removes old archives of this job by the rule set here (it gets it when saving, or with the first backup).</value>
+  </data>
+  <data name="JobRuleNotOnServer" xml:space="preserve">
+    <value>The server did not take the job's clean-up rule yet ({0}); the next backup tries again.</value>
   </data>
   <data name="ServerReadsNotAllowed" xml:space="preserve">
     <value>Only the repository's owner and the server's administrators can change this (BorgStudio Server 0.6 or newer).</value>

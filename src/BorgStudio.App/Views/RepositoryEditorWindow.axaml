@@ -160,11 +160,17 @@
                     </Panel>
                     </Panel>
 
-                    <!-- BorgStudio Server: may the server read the repository itself? -->
+                    <!-- BorgStudio Server: who cleans up and checks – the server (with the passphrase) or this computer? -->
                     <StackPanel Spacing="4" IsVisible="{Binding IsServer}">
-                        <CheckBox Content="{x:Static res:Strings.ServerReadsLabel}" IsChecked="{Binding ServerReads}"
-                                  IsEnabled="{Binding CanChangeServerReads}" />
-                        <TextBlock Text="{x:Static res:Strings.ServerReadsHint}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+                        <TextBlock Text="{x:Static res:Strings.MaintainerQuestion}" FontWeight="SemiBold" />
+                        <RadioButton GroupName="Maintainer" IsChecked="{Binding ServerReads}" IsEnabled="{Binding CanChangeServerReads}">
+                            <TextBlock Text="{x:Static res:Strings.MaintainerServer}" TextWrapping="Wrap" />
+                        </RadioButton>
+                        <TextBlock Text="{x:Static res:Strings.MaintainerServerHint}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" Margin="28,0,0,4" />
+                        <RadioButton GroupName="Maintainer" IsChecked="{Binding ClientMaintains}" IsEnabled="{Binding CanChangeServerReads}">
+                            <TextBlock Text="{x:Static res:Strings.MaintainerClient}" TextWrapping="Wrap" />
+                        </RadioButton>
+                        <TextBlock Text="{x:Static res:Strings.MaintainerClientHint}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" Margin="28,0,0,0" />
                         <TextBlock Text="{x:Static res:Strings.ServerReadsNotAllowed}" IsVisible="{Binding ServerReadsNotAllowed}"
                                    FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
                     </StackPanel>
@@ -272,6 +278,9 @@
 
                     <Expander Header="{x:Static res:Strings.EditorChecks}" HorizontalAlignment="Stretch">
                         <StackPanel Spacing="6">
+                            <TextBlock Text="{x:Static res:Strings.EditorChecksRest}" IsVisible="{Binding ChecksRest}" TextWrapping="Wrap"
+                                       FontSize="12" Foreground="{DynamicResource WarningBorder}" />
+                            <StackPanel Spacing="6" IsEnabled="{Binding !ChecksRest}">
                             <TextBlock Text="{x:Static res:Strings.EditorChecksIntro}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
                             <CheckBox IsChecked="{Binding CheckAfterBackup}">
                                 <TextBlock Text="{x:Static res:Strings.EditorCheckAfterBackup}" TextWrapping="Wrap" />
@@ -291,6 +300,7 @@
                                        IsVisible="{Binding HasCheckSchedules}" />
                             <TextBlock Text="{Binding CheckConflictText}" IsVisible="{Binding HasCheckConflict}" TextWrapping="Wrap"
                                        FontSize="12" Foreground="{DynamicResource WarningBorder}" />
+                            </StackPanel>
                         </StackPanel>
                     </Expander>
 

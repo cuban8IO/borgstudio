@@ -20,7 +20,7 @@ public sealed class ScheduledJobRunner(AppServices services, ScheduledAccess acc
 {
     private readonly BackupRunner _runner = new(services.BorgClient, services.Jobs, services.Durations, BorgTexts.Describe,
         hooks: services.Hooks, describeHook: BorgTexts.HookProblem, sourceDrives: SourceDriveLocator.For(services),
-        reports: services.Reports);
+        reports: services.Reports, maintainers: services.Maintainers);
 
     private readonly SourceDriveLocator? _sourceDrives = SourceDriveLocator.For(services);
 
@@ -189,7 +189,9 @@ public sealed class ScheduledJobRunner(AppServices services, ScheduledAccess acc
 
         // How full the storage is now (for the overview and the "almost full" notification).
         var usage = await MeasureStorageAsync(services, repository, access.Borg, access.Location, access.Passphrase, access.Ssh, result.Repository);
-        // Checked after the backup, if it is due (the repository is reachable now anyway).
+        // Checked after the backup, if it is due (the repository is reachable now anyway) – unless its server checks it,
+        // which the backup just asked.
+        repository = repository with { MaintainedByServer = services.Maintainers.Remembered(repository) };
         var checks = new RepositoryChecks(services);
         var check = result.Summary.Outcome is BackupOutcome.Succeeded or BackupOutcome.Warnings
             ? await checks.CheckAfterBackupAsync(repository, access, report, cancellationToken)

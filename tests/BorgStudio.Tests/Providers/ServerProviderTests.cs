@@ -154,6 +154,37 @@ public sealed class ServerProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task The_server_maintains_with_the_passphrase_and_takes_the_rules_of_jobs()
+    {
+        var repository = _server.AddRepository("laptop");
+        var values = Values(repository.Id);
+        Assert.False(await _provider.MaintainsAsync(values, CancellationToken.None));
+        _server.StoredPassphrases[repository.Id] = "secret";
+        Assert.True(await _provider.MaintainsAsync(values, CancellationToken.None));
+
+        await _provider.SetRetentionAsync(values, "Documents-laptop-", new ArchiveRetention(0, 2, 7, 4, 6, 0, 0), CancellationToken.None);
+        Assert.Equal(7, _server.PruneRules[repository.Id]["Documents-laptop-"]["daily"]!.GetValue<int>());
+        await _provider.SetRetentionAsync(values, "Documents-laptop-", null, CancellationToken.None);
+        Assert.Empty(_server.PruneRules[repository.Id]);
+
+        // Refused (append-only access cannot prune): said so; unreachable: tried again later.
+        var appendOnly = Values(_server.AddRepository("shared", access: "appendOnly", isOwner: false).Id);
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            _provider.SetRetentionAsync(appendOnly, "Documents-laptop-", new ArchiveRetention(0, 0, 7, 0, 0, 0, 0), CancellationToken.None));
+        _server.Unreachable = true;
+        await Assert.ThrowsAsync<RepositoryUnavailableException>(() => _provider.MaintainsAsync(values, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("Documents", "Documents-laptop-2026-12-02T10:00:00", "Documents-laptop-")]
+    [InlineData("Dokumente & Fotos", "Dokumente-Fotos-my-pc-2026-12-02T10:00:00", "Dokumente-Fotos-my-pc-")]
+    [InlineData("Documents", "Documents-Old-laptop-2026-12-02", null)]
+    [InlineData("Documents", "keep-Documents-laptop-2026-12-02T10:00:00", null)]
+    [InlineData("Documents", "Documents-2026-12-02T10:00:00", null)]
+    public void The_rule_prefix_is_the_archive_name_without_its_time(string job, string archive, string? prefix) =>
+        Assert.Equal(prefix, Core.Backups.BackupNames.RulePrefix(job, archive));
+
+    [Fact]
     public async Task Reports_are_sent_with_borgs_figures_and_refused_ones_are_dropped()
     {
         var repository = _server.AddRepository("laptop");

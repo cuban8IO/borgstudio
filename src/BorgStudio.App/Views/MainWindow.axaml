@@ -503,6 +503,16 @@
                                         </SelectableTextBlock>
                                         <TextBlock Text="{Binding MaintenanceText}" IsVisible="{Binding HasMaintenance}" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource WarningBorder}" />
+                                        <TextBlock Text="{x:Static res:Strings.ServerMaintains}" IsVisible="{Binding HasMaintainedText}" TextWrapping="Wrap"
+                                                   FontSize="12" Opacity="0.7" />
+                                        <Border IsVisible="{Binding CanHandOver}" Background="{DynamicResource BpSurface2Brush}" BorderBrush="{DynamicResource BpLineBrush}"
+                                                BorderThickness="1" CornerRadius="6" Padding="10">
+                                            <StackPanel Spacing="6">
+                                                <TextBlock Text="{x:Static res:Strings.ServerHandOverHint}" TextWrapping="Wrap" />
+                                                <Button Content="{x:Static res:Strings.ServerHandOver}" Command="{Binding HandOverCommand}" Classes="accent"
+                                                        HorizontalAlignment="Left" />
+                                            </StackPanel>
+                                        </Border>
                                         <ProgressBar IsIndeterminate="True" IsVisible="{Binding IsLoading}" />
                                         <StackPanel Spacing="6" IsVisible="{Binding HasProblem}">
                                             <TextBlock Text="{Binding Problem}" TextWrapping="Wrap" Foreground="{DynamicResource ErrorForeground}" />

@@ -74,6 +74,8 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
         if (existing is null)
         {
             CanChangeServerReads = true;
+            // Suggested for a repository on a BorgStudio Server: the server cleans up and checks (it gets the passphrase).
+            ServerReads = true;
             SelectedProvider = Providers.FirstOrDefault();
             PassphraseStorage = PassphraseMode.Vault;
             KeyChoice = SshKeyChoice.Generate;
@@ -147,22 +149,37 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
     }
 
     /// <summary>
-    /// Lets the server read the repository (with the passphrase <paramref name="passphrase"/> gives) or takes that back,
-    /// if the choice changed; <c>false</c> with the reason in <see cref="Errors"/>.
+    /// Lets the server clean up and check the repository – it gets the passphrase <paramref name="passphrase"/> gives, the check
+    /// interval used here and the clean-up rules of the repository's jobs – or takes that back, if the choice changed. Whether
+    /// the server maintains the repository afterwards (<see cref="RepositoryConfig.MaintainedByServer"/>); <c>null</c> with the
+    /// reason in <see cref="Errors"/>. An account that may not change it (a share) goes by what the server does.
     /// </summary>
-    private async Task<bool> ApplyServerReadingAsync(IRepositoryProvider provider, IReadOnlyDictionary<string, string> values,
+    private async Task<bool?> ApplyServerReadingAsync(IRepositoryProvider provider, IReadOnlyDictionary<string, string> values,
         Func<Task<(string? Passphrase, string? Error)>> passphrase)
     {
-        if (provider is not ServerProvider server || ServerReads == _serverReadsInitially)
-            return true;
+        if (provider is not ServerProvider server)
+            return false;
+        if (ServerReads == _serverReadsInitially && IsEditing)
+            return ServerReads;
         Busy(Strings.ServerReadsSaving, operation: null);
         try
         {
             var repository = await server.GetRepositoryAsync(values, CancellationToken.None);
             if (!repository.CanManageServerReading)
             {
-                Errors.Add(Strings.ServerReadsNotAllowed);
-                return false;
+                if (IsEditing)
+                {
+                    Errors.Add(Strings.ServerReadsNotAllowed);
+                    return null;
+                }
+                // Someone else's repository: the owner decides; this computer follows.
+                return repository.ServerReads;
+            }
+            if (ServerReads == repository.ServerReads && !IsEditing)
+            {
+                if (ServerReads)
+                    await HandOverAsync(server, values);
+                return ServerReads;
             }
 
             string? secret = null;
@@ -172,20 +189,41 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
                 if (error is not null)
                 {
                     Errors.Add(error);
-                    return false;
+                    return null;
                 }
                 secret = value ?? "";
             }
 
             await server.SetServerReadingAsync(values, secret, CancellationToken.None);
             _serverReadsInitially = ServerReads;
-            return true;
+            if (ServerReads)
+                await HandOverAsync(server, values);
+            return ServerReads;
         }
         catch (ServerException exception)
         {
             Errors.Add(exception.Message);
-            return false;
+            return null;
         }
+    }
+
+    /// <summary>
+    /// The server takes over: it checks as often as this computer did (by default monthly) and gets the clean-up rules of the
+    /// repository's jobs (those that ran: their archives' names tell the prefix). What fails here follows with the next backup.
+    /// </summary>
+    private async Task HandOverAsync(ServerProvider server, IReadOnlyDictionary<string, string> values)
+    {
+        var interval = CheckAfterBackup && CheckIntervalDays is { } days ? (int)days : HasCheckSchedules ? 7 : Core.Checks.CheckPolicy.None.IntervalDays;
+        try
+        {
+            await server.SetCheckScheduleAsync(values, Math.Clamp(interval, 1, 365), null, CancellationToken.None);
+        }
+        catch (ServerException)
+        {
+            // Shares may not set the schedule; the owner's stays.
+        }
+        foreach (var job in _services.Jobs.Load().Where(job => job.RepositoryId == _id && job.LastRun?.ArchiveName is not null))
+            await _services.Maintainers.SetRetentionAsync(job, job.LastRun!.ArchiveName!, CancellationToken.None);
     }
 
     // --- BorgStudio Server: a paired server and a repository there ---
@@ -215,6 +253,22 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
     /// </summary>
     [ObservableProperty]
     public partial bool ServerReads { get; set; }
+
+    /// <summary>The other choice: this computer cleans up and checks (the passphrase stays here only).</summary>
+    public bool ClientMaintains
+    {
+        get => !ServerReads;
+        set => ServerReads = !value;
+    }
+
+    /// <summary>The server checks the repository: the check settings here rest.</summary>
+    public bool ChecksRest => IsServer && ServerReads;
+
+    partial void OnServerReadsChanged(bool value)
+    {
+        OnPropertyChanged(nameof(ClientMaintains));
+        OnPropertyChanged(nameof(ChecksRest));
+    }
 
     /// <summary>The account may switch it (owner, administrators); when editing only known once the server answered.</summary>
     [ObservableProperty]
@@ -329,7 +383,7 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(NextCommand))]
     [NotifyPropertyChangedFor(nameof(IsSsh), nameof(IsUsb), nameof(IsServer), nameof(IsProvisioned), nameof(ShowInstallOptions), nameof(KeyGenerateText),
-        nameof(IsSftpMount), nameof(ServerSummary), nameof(HasServerSummary))]
+        nameof(IsSftpMount), nameof(ServerSummary), nameof(HasServerSummary), nameof(ChecksRest))]
     public partial ProviderOptionViewModel? SelectedProvider { get; set; }
 
     // --- Page 2: details ---
@@ -915,9 +969,9 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
 
         if (!SaveNewKey(login) || !await StoreSecretsAsync(repository.Id))
             return;
-        if (!await ApplyServerReadingAsync(provider, values, () => Task.FromResult<(string?, string?)>((passphrase ?? "", null))))
+        if (await ApplyServerReadingAsync(provider, values, () => Task.FromResult<(string?, string?)>((passphrase ?? "", null))) is not { } maintained)
             return;
-        Result = new RepositoryEditorResult(repository, CreateNew);
+        Result = new RepositoryEditorResult(repository with { MaintainedByServer = maintained }, CreateNew);
     }
 
     private async Task SaveChangesAsync(RepositoryConfig existing, IRepositoryProvider provider, IReadOnlyDictionary<string, string> values)
@@ -971,10 +1025,10 @@ public sealed partial class RepositoryEditorViewModel : ViewModelBase
             return;
         if (!await StoreSecretsAsync(repository.Id))
             return;
-        if (!await ApplyServerReadingAsync(provider, repository.ProviderValues, () => ServerReadingPassphraseAsync(existing)))
+        if (await ApplyServerReadingAsync(provider, repository.ProviderValues, () => ServerReadingPassphraseAsync(existing)) is not { } maintained)
             return;
 
-        Result = new RepositoryEditorResult(repository, Created: false);
+        Result = new RepositoryEditorResult(repository with { MaintainedByServer = maintained }, Created: false);
     }
 
     /// <summary>

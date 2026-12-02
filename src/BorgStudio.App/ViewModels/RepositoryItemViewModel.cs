@@ -221,6 +221,8 @@ public sealed partial class RepositoryItemViewModel(RepositoryConfig config, Plu
     {
         get
         {
+            if (Config.MaintainedByServer)
+                return Strings.CheckPlanServer;
             var policy = Config.Check;
             var parts = new List<string>();
             if (policy.AfterBackup)
@@ -234,7 +236,7 @@ public sealed partial class RepositoryItemViewModel(RepositoryConfig config, Plu
 
     /// <summary>How the repository is doing as far as its checks tell (damage, a check that could not run, overdue).</summary>
     public (Core.Backups.HealthLevel Level, Core.Checks.CheckHealthReason Reason) CheckHealth =>
-        Core.Checks.CheckHealth.Evaluate(Config.Check, Checks, DateTime.Now);
+        Core.Checks.CheckHealth.Evaluate(Config.ActiveCheck, Checks, DateTime.Now);
 
     /// <summary>"Die Prüfung ist überfällig." – a warning about the checks; empty when there is none (damage has its own line).</summary>
     public string CheckHealthText => CheckHealth.Reason switch
