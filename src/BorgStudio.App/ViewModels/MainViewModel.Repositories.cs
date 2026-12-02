@@ -76,7 +76,7 @@ public partial class MainViewModel
         SaveRepositories();
         SelectedRepository = item;
         item.ShowResult(result.Created ? Strings.RepositoryCreated : Strings.RepositoryConnected, isError: false);
-        if (item.Config.Check.IsScheduled)
+        if (item.Config.ActiveCheck.IsScheduled)
         {
             await PrepareUnattendedAsync(item.Config.Id);
             ApplySchedules();
@@ -103,10 +103,10 @@ public partial class MainViewModel
         var before = item.Config;
         item.Config = result.Repository;
         SaveRepositories();
-        if (!before.Check.IsScheduled && item.Config.Check.IsScheduled)
+        if (!before.ActiveCheck.IsScheduled && item.Config.ActiveCheck.IsScheduled)
             await PrepareUnattendedAsync(item.Config.Id);
         // The check's entry in the system's scheduler follows its times (and the name in its description).
-        if (before.Check.IsScheduled || item.Config.Check.IsScheduled)
+        if (before.ActiveCheck.IsScheduled || item.Config.ActiveCheck.IsScheduled)
             ApplySchedules();
         RefreshChecks(item.Config.Id);
         RefreshStorage(item.Config.Id);
@@ -135,7 +135,7 @@ public partial class MainViewModel
         Repositories.Remove(item);
         SaveRepositories();
         RemoveJobsOf(item.Config.Id);
-        if (item.Config.Check.IsScheduled)
+        if (item.Config.ActiveCheck.IsScheduled)
             ApplySchedules();
         SelectedRepository = Repositories.Count == 0 ? null : Repositories[Math.Min(index, Repositories.Count - 1)];
 

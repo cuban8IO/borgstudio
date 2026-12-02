@@ -31,13 +31,23 @@ public partial class MainViewModel
     }
 
     [RelayCommand(CanExecute = nameof(CanRunBorg))]
-    private Task CheckRepositoryAsync() => CheckAsync(SelectedRepository!, CheckDepth.Normal);
+    private async Task CheckRepositoryAsync()
+    {
+        if (!await CheckOnServerAsync(SelectedRepository!, verifyData: false))
+            await CheckAsync(SelectedRepository!, CheckDepth.Normal);
+    }
 
     /// <summary>Reads and decrypts all data – after telling how much that is.</summary>
     [RelayCommand(CanExecute = nameof(CanRunBorg))]
     private async Task CheckRepositoryFullAsync()
     {
         var item = SelectedRepository!;
+        if (item.Config.MaintainedByServer)
+        {
+            // On the server the data does not travel: no warning about the traffic.
+            await CheckOnServerAsync(item, verifyData: true);
+            return;
+        }
         var size = item.Storage?.RepositoryBytes is { } bytes ? BorgTexts.Size(bytes) : null;
         var message = (item.IsSsh ? Strings.CheckFullMessageRemote : Strings.CheckFullMessageLocal)
             + " " + (size is null ? Strings.CheckFullSizeUnknown : BorgTexts.Format(Strings.CheckFullSize, size));

@@ -37,6 +37,18 @@ public sealed class FakeBorgStudioServer : HttpMessageHandler
     /// <summary>The reports received (their JSON).</summary>
     public List<JsonObject> Reports { get; } = [];
 
+    /// <summary>Repository id → the prune rules by prefix (their JSON), as apps set them.</summary>
+    public Dictionary<Guid, Dictionary<string, JsonObject>> PruneRules { get; } = [];
+
+    /// <summary>Repository id → how often the server checks by itself.</summary>
+    public Dictionary<Guid, int?> CheckEveryDays { get; } = [];
+
+    /// <summary>Checks and other maintenance apps started.</summary>
+    public List<(Guid Repository, string Kind)> MaintenanceRuns { get; } = [];
+
+    /// <summary>Repository id → the server's last check.</summary>
+    public Dictionary<Guid, ServerCheck> LastChecks { get; } = [];
+
     public List<(HttpMethod Method, string Path, string? Token)> Requests { get; } = [];
 
     /// <summary>How the pairing ends: "approved", "denied" or "expired"; <see cref="PendingPolls"/> answers "pending" first.</summary>
@@ -136,7 +148,33 @@ public sealed class FakeBorgStudioServer : HttpMessageHandler
             switch (parts)
             {
                 case [_, _] when request.Method == HttpMethod.Get:
-                    return Answer(repository with { ServerReads = StoredPassphrases.ContainsKey(id) });
+                    return Answer(repository with
+                    {
+                        ServerReads = StoredPassphrases.ContainsKey(id),
+                        LastServerCheck = LastChecks.TryGetValue(id, out var last) ? last : repository.LastServerCheck,
+                    });
+                case [_, _, "maintenance"] when request.Method == HttpMethod.Get:
+                    return Answer(new ServerMaintenanceInfo(StoredPassphrases.ContainsKey(id), !repository.IsAppendOnly, repository.CanManageServerReading,
+                        CheckEveryDays.GetValueOrDefault(id), null, null, null,
+                        [.. PruneRules.GetValueOrDefault(id)?.Values.Select(rule => rule.Deserialize<ServerPruneRule>(Json)!) ?? []],
+                        LastChecks.GetValueOrDefault(id), null));
+                case [_, _, "maintenance", "rules"] when repository.IsAppendOnly:
+                    return Error((HttpStatusCode)422, "rejected", "Append-only access cannot prune.");
+                case [_, _, "maintenance", "rules"] when request.Method == HttpMethod.Put:
+                    (PruneRules.TryGetValue(id, out var rules) ? rules : PruneRules[id] = [])[body!["prefix"]!.GetValue<string>()] = body;
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
+                case [_, _, "maintenance", "rules"] when request.Method == HttpMethod.Delete:
+                    var prefix = Uri.UnescapeDataString(request.RequestUri!.Query.TrimStart('?').Split('=', 2)[1]);
+                    PruneRules.GetValueOrDefault(id)?.Remove(prefix);
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
+                case [_, _, "maintenance", "checks"] when !repository.CanManageServerReading:
+                    return Error((HttpStatusCode)422, "rejected", "Only the owner and administrators may do that.");
+                case [_, _, "maintenance", "checks"] when request.Method == HttpMethod.Put:
+                    CheckEveryDays[id] = body!["checkEveryDays"]?.GetValue<int?>();
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
+                case [_, _, "maintenance", "runs"] when request.Method == HttpMethod.Post:
+                    MaintenanceRuns.Add((id, body!["kind"]!.GetValue<string>()));
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
                 case [_, _, "key"] when !repository.CanManageServerReading:
                     return Error((HttpStatusCode)422, "rejected", "Only the owner and administrators may do that.");
                 case [_, _, "key"] when request.Method == HttpMethod.Put:

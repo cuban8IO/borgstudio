@@ -49,6 +49,9 @@ public sealed record AppServices(
     /// <summary>Reports of finished runs for providers that want them (BorgStudio Server), until they are delivered.</summary>
     public RunReports Reports { get; init; } = RunReports.ForDataDirectory(Jobs.DataDirectory, Plugins, RepositoryStore);
 
+    /// <summary>Whether a repository's server cleans up and checks it instead of BorgStudio (BorgStudio Server).</summary>
+    public RepositoryMaintainers Maintainers { get; init; } = new(Plugins, RepositoryStore);
+
     /// <summary>The BorgStudio Server provider – it knows the paired servers; <c>null</c> where it is not registered.</summary>
     public ServerProvider? Server => Plugins.FindRepositoryProvider(ServerProvider.ProviderId) as ServerProvider;
 

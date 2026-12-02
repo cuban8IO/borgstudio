@@ -60,9 +60,13 @@ public sealed record BackupRunResult(BackupRunSummary Summary, IReadOnlyList<str
 /// <param name="describeHook">Turns a failed command into the text kept with the run (localized by the app).</param>
 /// <param name="sourceDrives">Finds the drives of jobs backing up a <see cref="SourceDrive"/>; without it they are never found.</param>
 /// <param name="reports">Where backups, prunes and compacts are reported for providers that want to know (BorgStudio Server).</param>
+/// <param name="maintainers">
+/// Whether a repository's server cleans up instead (BorgStudio Server with the passphrase): then the job's rule goes to it
+/// and BorgStudio neither prunes nor compacts.
+/// </param>
 public sealed class BackupRunner(BorgClient borg, BackupJobStore jobs, DurationHistory durations, Func<BorgError, string> describe,
     TimeProvider? time = null, HookRunner? hooks = null, Func<HookProblem, string>? describeHook = null, ISourceDriveLocator? sourceDrives = null,
-    Repositories.RunReports? reports = null)
+    Repositories.RunReports? reports = null, Repositories.RepositoryMaintainers? maintainers = null)
 {
     private readonly TimeProvider _time = time ?? TimeProvider.System;
 
@@ -158,8 +162,17 @@ public sealed class BackupRunner(BorgClient borg, BackupJobStore jobs, DurationH
             workingDirectory: sourceRoot);
 
         var summary = Summarize(created, tracker, started);
-        if (summary.Outcome is BackupOutcome.Succeeded or BackupOutcome.Warnings && job.Retention is { HasRules: true } retention)
-            summary = summary with { Cleanup = await PruneAndCompactAsync(request, retention, report, cancellationToken) };
+        if (summary.Outcome is BackupOutcome.Succeeded or BackupOutcome.Warnings)
+        {
+            if (maintainers is not null && await maintainers.MaintainedAsync(job.RepositoryId, cancellationToken))
+            {
+                // The server cleans up: it gets the job's rule (for the archives this computer creates), nothing is pruned here.
+                if (summary.ArchiveName is { } archive)
+                    await maintainers.SetRetentionAsync(job, archive, cancellationToken);
+            }
+            else if (job.Retention is { HasRules: true } retention)
+                summary = summary with { Cleanup = await PruneAndCompactAsync(request, retention, report, cancellationToken) };
+        }
         // The command before failed, the backup went ahead: a warning.
         if (beforeProblem is not null && summary.Outcome is BackupOutcome.Succeeded or BackupOutcome.Warnings)
             summary = summary with { Outcome = BackupOutcome.Warnings, Message = DescribeHook(beforeProblem), Hook = beforeProblem };

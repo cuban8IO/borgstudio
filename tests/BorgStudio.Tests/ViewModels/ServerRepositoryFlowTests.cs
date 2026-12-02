@@ -360,6 +360,100 @@ public sealed class ServerRepositoryFlowTests : IDisposable
     }
 
     [Fact]
+    public async Task The_server_cleans_up_and_checks_a_repository_it_maintains()
+    {
+        // Connected with the suggested choice: the server gets the passphrase and checks as often as BorgStudio would have.
+        var laptop = Server.AddRepository("laptop");
+        var saved = await ConnectAsync(laptop);
+        Assert.True(saved.MaintainedByServer);
+        Assert.Equal("secret", Server.StoredPassphrases[laptop.Id]);
+        Assert.True(Server.CheckEveryDays[laptop.Id] > 0);
+
+        // A backup: borg does not prune or compact here; the job's rule goes to the server, for this computer's archives.
+        var source = _test.Directory.Combine("Documents");
+        Directory.CreateDirectory(source);
+        var job = new Core.Backups.BackupJob
+        {
+            Id = Guid.NewGuid(),
+            Name = "Documents",
+            RepositoryId = saved.Id,
+            Sources = [source],
+            Exclusions = new Core.Backups.BackupExclusions { CachesAndTemp = false },
+            Retention = new Core.Backups.RetentionPolicy { Hourly = 2, Daily = 7 },
+        };
+        _test.Jobs.Save([job]);
+        var main = new MainViewModel(_test.Services);
+        await main.CheckBorgCommand.ExecuteAsync(null);
+        main.SelectedRepository = main.Repositories.Single(item => item.Config.Id == saved.Id);
+        main.SelectedJob = main.RepositoryJobs.Single();
+        _test.Dialogs.Passphrases.Enqueue("secret");
+        _test.Borg.Calls.Clear();
+        await main.RunJobCommand.ExecuteAsync(null);
+        Assert.Contains("create", _test.Borg.Commands);
+        Assert.DoesNotContain("prune", _test.Borg.Commands);
+        Assert.DoesNotContain("compact", _test.Borg.Commands);
+        var rule = Server.PruneRules[laptop.Id]["Documents-host-"];
+        Assert.Equal((2, 7), (rule["hourly"]!.GetValue<int>(), rule["daily"]!.GetValue<int>()));
+
+        // Checking asks the server; borg does not check from here.
+        await main.ServerCard!.LoadAsync();
+        _test.Borg.Calls.Clear();
+        await main.CheckRepositoryCommand.ExecuteAsync(null);
+        await main.CheckRepositoryFullCommand.ExecuteAsync(null);
+        Assert.Equal([(laptop.Id, "check"), (laptop.Id, "verifyData")], Server.MaintenanceRuns);
+        Assert.DoesNotContain("check", _test.Borg.Commands);
+        Assert.Equal(Strings.CheckPlanServer, main.SelectedRepository!.CheckPlanText);
+
+        // Taken back on the server: the next backup cleans up here again.
+        Server.StoredPassphrases.Clear();
+        _test.Dialogs.Passphrases.Enqueue("secret");
+        _test.Borg.Calls.Clear();
+        await main.RunJobCommand.ExecuteAsync(null);
+        Assert.Contains("prune", _test.Borg.Commands);
+        Assert.False(_test.Store.Load().Repositories.Single(repository => repository.Id == saved.Id).MaintainedByServer);
+    }
+
+    [Fact]
+    public async Task A_repository_this_computer_cleans_up_can_be_handed_to_the_server()
+    {
+        var laptop = Server.AddRepository("laptop");
+        var editor = NewEditor();
+        var picker = await PairInEditorAsync(editor);
+        picker.SelectedRepository = picker.Repositories.Single(option => option.Repository!.Id == laptop.Id);
+        editor.Passphrase = "secret";
+        editor.StorageAsk = true;
+        editor.ClientMaintains = true;
+        _test.Borg.EncryptionMode = "repokey-blake2";
+        _test.Dialogs.ConfirmAnswers.Enqueue(true);
+        await editor.ConfirmCommand.ExecuteAsync(null);
+        var saved = editor.Result!.Repository;
+        Assert.False(saved.MaintainedByServer);
+        Assert.Empty(Server.StoredPassphrases);
+        _test.Store.Save([.. _test.Store.Load().Repositories, saved]);
+
+        // The card suggests the server; its checks rest in the editor once it takes over.
+        var main = new MainViewModel(_test.Services);
+        main.SelectedRepository = main.Repositories.Single(item => item.Config.Id == saved.Id);
+        await main.ServerCard!.LoadAsync();
+        Assert.True(main.ServerCard.CanHandOver);
+        var edit = new RepositoryEditorViewModel(_test.Services, FakeBorg.Installation, saved);
+        await edit.Loading;
+        Assert.False(edit.ChecksRest);
+        edit.ServerReads = true;
+        Assert.True(edit.ChecksRest);
+        edit.Passphrase = "secret";
+        await edit.ConfirmCommand.ExecuteAsync(null);
+        Assert.Empty(edit.Errors);
+        Assert.True(edit.Result!.Repository.MaintainedByServer);
+
+        // A share of someone else's repository follows what the owner chose.
+        var shared = Server.AddRepository("shared", isOwner: false);
+        Server.StoredPassphrases[shared.Id] = "secret";
+        var other = await ConnectAsync(shared);
+        Assert.True(other.MaintainedByServer);
+    }
+
+    [Fact]
     public async Task Reports_wait_while_the_server_is_unreachable_and_go_in_order()
     {
         var saved = await ConnectAsync(Server.AddRepository("laptop"));

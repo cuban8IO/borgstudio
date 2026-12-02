@@ -17,7 +17,7 @@ public sealed class ServerProviderPlugin(ServerAccounts accounts, ServerHttp? ht
 /// for the server's statistics. borg itself goes over the server's own SSH service.
 /// </summary>
 public sealed partial class ServerProvider(ServerAccounts accounts, ServerHttp http)
-    : IRepositoryProvider, ISshKeyProvisioner, IStorageQuotaSource, IRunReportReceiver
+    : IRepositoryProvider, ISshKeyProvisioner, IStorageQuotaSource, IRunReportReceiver, IRepositoryMaintainer
 {
     public const string ProviderId = "borgstudio-server";
 

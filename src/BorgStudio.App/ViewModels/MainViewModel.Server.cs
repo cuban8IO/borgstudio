@@ -1,3 +1,4 @@
+using BorgStudio.App.Resources;
 using BorgStudio.App.Services;
 using BorgStudio.Core.Borg;
 using BorgStudio.Core.Repositories;
@@ -30,8 +31,52 @@ public partial class MainViewModel
         }
         var card = new ServerRepositoryCard(provider, item.Config, () => ServerConnections(), _services.Dialogs);
         card.Repaired += (_, _) => _ = _services.SendReportsAsync();
+        card.MaintenanceKnown += (_, maintains) => KeepMaintainedByServer(item.Config.Id, maintains);
+        card.HandOverRequested += (_, _) =>
+        {
+            if (EditRepositoryCommand.CanExecute(null))
+                EditRepositoryCommand.Execute(null);
+        };
+        card.CheckFinished += (_, check) => OnViewModelThread(() =>
+        {
+            if (Repositories.FirstOrDefault(candidate => candidate.Config.Id == item.Config.Id) is { } checkedItem)
+                checkedItem.ShowResult(BorgTexts.Format(check.Failed ? Strings.ServerCheckFailedResult : Strings.ServerCheckOkResult, item.Name),
+                    isError: check.Failed);
+        });
         ServerCard = card;
         _ = card.LoadAsync();
+    }
+
+    /// <summary>
+    /// What the server said about who cleans up and checks: kept with the repository (scheduled runs go by it), and its
+    /// checks' entries in the system's scheduler follow.
+    /// </summary>
+    private void KeepMaintainedByServer(Guid repositoryId, bool maintains)
+    {
+        OnViewModelThread(() =>
+        {
+            if (Repositories.FirstOrDefault(item => item.Config.Id == repositoryId) is not { } item || item.Config.MaintainedByServer == maintains)
+                return;
+            var before = item.Config;
+            item.Config = item.Config with { MaintainedByServer = maintains };
+            SaveRepositories();
+            if (before.ActiveCheck.IsScheduled != item.Config.ActiveCheck.IsScheduled)
+                ApplySchedules();
+            RefreshChecks(repositoryId);
+        });
+    }
+
+    /// <summary>
+    /// A check of a repository the server maintains: the server checks (thoroughly: reading all data) and the card follows
+    /// it. <c>false</c> if BorgStudio checks it itself.
+    /// </summary>
+    private async Task<bool> CheckOnServerAsync(RepositoryItemViewModel item, bool verifyData)
+    {
+        if (!item.Config.MaintainedByServer || ServerCard is not { } card || SelectedRepository != item)
+            return false;
+        var problem = await card.StartCheckAsync(verifyData);
+        item.ShowResult(problem ?? BorgTexts.Format(Strings.ServerCheckStarted, item.Name), isError: problem is not null);
+        return true;
     }
 
     /// <summary>A repository whose values changed elsewhere (e.g. its address after pairing again): in the list and the store.</summary>

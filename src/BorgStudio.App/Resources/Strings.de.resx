@@ -3954,11 +3954,53 @@ Nur bestätigen, wenn das Zertifikat absichtlich erneuert wurde (Vergleich unter
   <data name="ArchiveInProgressTitle" xml:space="preserve">
     <value>Neues Archiv wird erstellt – {0}</value>
   </data>
-  <data name="ServerReadsLabel" xml:space="preserve">
-    <value>Der Server darf dieses Repository lesen (Archive in seiner Weboberfläche)</value>
+  <data name="MaintainerQuestion" xml:space="preserve">
+    <value>Wer räumt auf und prüft das Repository?</value>
   </data>
-  <data name="ServerReadsHint" xml:space="preserve">
-    <value>BorgStudio gibt dem Server die Passphrase; der Server bewahrt sie verschlüsselt auf und liest die Archive nach jeder Sicherung selbst. Wer den Server übernimmt, kann die Sicherungen dann lesen. keyfile-Repositories: den Schlüssel in der Weboberfläche des Servers hinterlegen.</value>
+  <data name="MaintainerServer" xml:space="preserve">
+    <value>Der BorgStudio Server (empfohlen)</value>
+  </data>
+  <data name="MaintainerServerHint" xml:space="preserve">
+    <value>BorgStudio gibt dem Server die Passphrase; er verwahrt sie verschlüsselt, löscht alte Archive nach den Regeln der Sicherungsaufträge, prüft das Repository und zeigt die Archive in seiner Weboberfläche – auch wenn dieser Rechner aus ist. Wer den Server übernimmt, kann dann die Sicherungen lesen. Keyfile-Repositories: den Schlüssel in der Weboberfläche des Servers hinterlegen.</value>
+  </data>
+  <data name="MaintainerClient" xml:space="preserve">
+    <value>Dieser Rechner</value>
+  </data>
+  <data name="MaintainerClientHint" xml:space="preserve">
+    <value>Die Passphrase bleibt nur hier; BorgStudio räumt nach den Sicherungen auf und prüft wie unter „Prüfungen“ eingestellt.</value>
+  </data>
+  <data name="EditorChecksRest" xml:space="preserve">
+    <value>Der BorgStudio Server prüft dieses Repository (seinen Zeitplan stellt man am Server ein). Diese Einstellungen ruhen, bis dieser Rechner wieder übernimmt.</value>
+  </data>
+  <data name="ServerMaintains" xml:space="preserve">
+    <value>Der Server räumt dieses Repository auf und prüft es (nach den Regeln der Sicherungsaufträge); BorgStudio räumt hier selbst nicht auf und prüft nicht.</value>
+  </data>
+  <data name="ServerHandOverHint" xml:space="preserve">
+    <value>BorgStudio räumt dieses Repository selbst auf und prüft es. Das kann der Server übernehmen – auch wenn dieser Rechner aus ist. Er bekommt dafür die Passphrase.</value>
+  </data>
+  <data name="ServerHandOver" xml:space="preserve">
+    <value>Server übernehmen lassen …</value>
+  </data>
+  <data name="ServerCheckQueued" xml:space="preserve">
+    <value>Prüfung am Server angefordert – sie startet, sobald keine Sicherung das Repository nutzt.</value>
+  </data>
+  <data name="ServerCheckStarted" xml:space="preserve">
+    <value>Der Server prüft „{0}“; das Ergebnis erscheint in der Server-Karte.</value>
+  </data>
+  <data name="ServerCheckOkResult" xml:space="preserve">
+    <value>Der Server hat „{0}“ geprüft: keine Probleme gefunden.</value>
+  </data>
+  <data name="ServerCheckFailedResult" xml:space="preserve">
+    <value>Der Server hat „{0}“ geprüft und Probleme gefunden – siehe Server-Karte.</value>
+  </data>
+  <data name="CheckPlanServer" xml:space="preserve">
+    <value>Prüft der BorgStudio Server (seinen Zeitplan stellt man am Server ein).</value>
+  </data>
+  <data name="JobEditorServerCleansUp" xml:space="preserve">
+    <value>Der BorgStudio Server räumt dieses Repository auf: Er löscht alte Archive dieses Auftrags nach der Regel hier (er bekommt sie beim Speichern oder mit der ersten Sicherung).</value>
+  </data>
+  <data name="JobRuleNotOnServer" xml:space="preserve">
+    <value>Der Server hat die Aufräumregel des Auftrags noch nicht übernommen ({0}); die nächste Sicherung versucht es erneut.</value>
   </data>
   <data name="ServerReadsNotAllowed" xml:space="preserve">
     <value>Nur der Besitzer des Repositorys und die Admins des Servers können das ändern (ab BorgStudio Server 0.6).</value>

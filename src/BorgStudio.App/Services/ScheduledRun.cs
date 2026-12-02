@@ -88,7 +88,7 @@ public static class ScheduledRun
                 Log($"There is no repository {repositoryId}.");
                 return 3;
             }
-            if (ifDue && !ScheduleCalendar.IsScheduledNow(repository.Check.Schedules, DateTime.Now))
+            if (ifDue && !ScheduleCalendar.IsScheduledNow(repository.ActiveCheck.Schedules, DateTime.Now))
                 return 0;
             var record = new RepositoryChecks(services).RunScheduledAsync(repository, MainViewModel.CreateScheduledAccess(services))
                 .GetAwaiter().GetResult();
@@ -112,7 +112,7 @@ public static class ScheduledRun
             var missed = services.Jobs.Load().Where(job => job.IsScheduled && ScheduleCalendar.IsMissed(job, now)).ToList();
             var checks = new RepositoryChecks(services).Store;
             var missedChecks = services.RepositoryStore.Load().Repositories
-                .Where(repository => repository.Check.IsScheduled && ScheduleCalendar.IsMissed(repository.Check.Schedules,
+                .Where(repository => repository.ActiveCheck.IsScheduled && ScheduleCalendar.IsMissed(repository.ActiveCheck.Schedules,
                     repository.Check.CatchUp, checks.Get(repository.Id).FirstOrDefault()?.Started.LocalDateTime, now))
                 .ToList();
             Log($"Catching up: {missed.Count} job(s), {missedChecks.Count} check(s)");

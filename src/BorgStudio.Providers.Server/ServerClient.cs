@@ -219,6 +219,40 @@ public sealed class ServerClient(ServerHttp http, string url, string? token, str
     public Task RemoveKeyAsync(Guid repositoryId, CancellationToken cancellationToken) =>
         SendAsync<object>(HttpMethod.Delete, $"repositories/{repositoryId}/key", null, cancellationToken);
 
+    /// <summary>The server's maintenance of the repository: whether it cleans up and checks, its rules and schedule.</summary>
+    /// <exception cref="ServerException" />
+    public Task<ServerMaintenanceInfo> GetMaintenanceAsync(Guid repositoryId, CancellationToken cancellationToken) =>
+        RequireAsync<ServerMaintenanceInfo>(HttpMethod.Get, $"repositories/{repositoryId}/maintenance", null, cancellationToken);
+
+    /// <summary>Sets the rule for the archives starting with <paramref name="rule"/>'s prefix (a backup job's, from this computer).</summary>
+    /// <exception cref="ServerException" />
+    public Task SetPruneRuleAsync(Guid repositoryId, ServerPruneRule rule, CancellationToken cancellationToken) =>
+        SendAsync<object>(HttpMethod.Put, $"repositories/{repositoryId}/maintenance/rules", new
+        {
+            prefix = rule.Prefix,
+            last = rule.Last,
+            hourly = rule.Hourly,
+            daily = rule.Daily,
+            weekly = rule.Weekly,
+            monthly = rule.Monthly,
+            yearly = rule.Yearly,
+            withinDays = rule.WithinDays,
+        }, cancellationToken);
+
+    /// <exception cref="ServerException" />
+    public Task RemovePruneRuleAsync(Guid repositoryId, string prefix, CancellationToken cancellationToken) =>
+        SendAsync<object>(HttpMethod.Delete, $"repositories/{repositoryId}/maintenance/rules?prefix={Uri.EscapeDataString(prefix)}", null, cancellationToken);
+
+    /// <summary>How often the server checks by itself (owners and administrators); <c>null</c>: not by itself.</summary>
+    /// <exception cref="ServerException" />
+    public Task SetCheckScheduleAsync(Guid repositoryId, int? checkEveryDays, int? verifyDataEveryDays, CancellationToken cancellationToken) =>
+        SendAsync<object>(HttpMethod.Put, $"repositories/{repositoryId}/maintenance/checks", new { checkEveryDays, verifyDataEveryDays }, cancellationToken);
+
+    /// <summary>Queues a check on the server ("check" or "verifyData"); it starts once no client uses the repository.</summary>
+    /// <exception cref="ServerException" />
+    public Task StartMaintenanceAsync(Guid repositoryId, string kind, CancellationToken cancellationToken) =>
+        SendAsync<object>(HttpMethod.Post, $"repositories/{repositoryId}/maintenance/runs", new { kind }, cancellationToken);
+
     /// <exception cref="ServerException" />
     public Task ReportAsync(Guid repositoryId, object report, CancellationToken cancellationToken) =>
         SendAsync<object>(HttpMethod.Post, $"repositories/{repositoryId}/reports", report, cancellationToken);
@@ -376,3 +410,34 @@ public sealed record ServerRepository(
 
 /// <param name="Url">The borg address to use with the registered key.</param>
 public sealed record SshKeyRegistration(string Url, ServerSsh Ssh);
+
+/// <summary>The server's maintenance of a repository.</summary>
+/// <param name="ServerMaintains">The server has the passphrase: it cleans up and checks, apps do not.</param>
+/// <param name="CanRun">This account may start checks and set the rules of its own jobs.</param>
+/// <param name="CanConfigure">This account may change every rule and the check schedule (owner, administrators).</param>
+public sealed record ServerMaintenanceInfo(
+    bool ServerMaintains,
+    bool CanRun,
+    bool CanConfigure,
+    int? CheckEveryDays,
+    int? VerifyDataEveryDays,
+    int? WindowStartHour,
+    int? WindowEndHour,
+    IReadOnlyList<ServerPruneRule> Rules,
+    ServerCheck? LastCheck,
+    ServerMaintenance? Running);
+
+/// <summary>Which archives the server keeps of those starting with <see cref="Prefix"/>.</summary>
+/// <param name="CreatedBy">Who set it up (user name).</param>
+/// <param name="CanEdit">This account may change it.</param>
+public sealed record ServerPruneRule(
+    string Prefix,
+    int Last = 0,
+    int Hourly = 0,
+    int Daily = 0,
+    int Weekly = 0,
+    int Monthly = 0,
+    int Yearly = 0,
+    int WithinDays = 0,
+    string? CreatedBy = null,
+    bool CanEdit = false);

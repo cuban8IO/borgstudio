@@ -136,6 +136,16 @@ readable): the report stays queued and is tried again later, in order, per repos
 `RunReportRejectedException` when the service will never take it (e.g. the repository is gone there): it is dropped.
 The BorgStudio Server provider (`src/BorgStudio.Providers.Server`) is an example.
 
+### A service that cleans up and checks
+
+If the service can prune, compact and check repositories itself (it has the passphrase), implement
+`IRepositoryMaintainer`. After every backup BorgStudio asks `MaintainsAsync`: while it answers `true`, BorgStudio neither
+prunes, compacts nor checks the repository, and hands `SetRetentionAsync` the job's rule (an `ArchiveRetention`, or
+`null` to remove it) for the archives the job created on this computer – their prefix, e.g. `Documents-laptop-`. What
+it answered last is kept with the repository; throw `RepositoryUnavailableException` when the service cannot be asked,
+and `InvalidOperationException` when it refuses a rule (the message is shown). The BorgStudio Server provider is an
+example.
+
 ### Repositories that have to be found or connected first
 
 If a repository is not simply at the same place every time – a drive that may get another letter, a share to mount,

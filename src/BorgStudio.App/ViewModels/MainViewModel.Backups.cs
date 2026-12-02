@@ -138,6 +138,19 @@ public partial class MainViewModel
         _jobs[_jobs.FindIndex(existing => existing.Id == job.Id)] = job;
         SaveJobs();
         RefreshRepositoryJobs();
+        await HandRuleToServerAsync(job);
+    }
+
+    /// <summary>
+    /// The server cleans up the repository: it gets the job's changed rule now (for the archives the job created here – once it
+    /// ran; else with its first backup). Why it did not take it is shown; the next backup tries again.
+    /// </summary>
+    private async Task HandRuleToServerAsync(BackupJob job)
+    {
+        if (SelectedRepository is not { Config.MaintainedByServer: true } item || job.LastRun?.ArchiveName is not { } archive)
+            return;
+        if (await _services.Maintainers.SetRetentionAsync(job, archive, CancellationToken.None) is { } problem)
+            item.ShowResult(BorgTexts.Format(Strings.JobRuleNotOnServer, problem), isError: true);
     }
 
     private bool CanChangeJob() => SelectedJob is not null && !(IsBackupRunning && CurrentBackup?.JobId == SelectedJob.Job.Id);
@@ -208,10 +221,13 @@ public partial class MainViewModel
         {
             var backup = await Runner.RunAsync(new BackupRunRequest(borg, location, job, passphrase.Value, ssh.Access, Throttle: throttle), report,
                 cancellationToken);
+            // The backup asked the server whether it cleans up and checks; the window keeps the answer too.
+            var maintained = _services.Maintainers.Remembered(item.Config);
+            KeepMaintainedByServer(item.Config.Id, maintained);
             // Checked after the backup, if the repository's policy says one is due (with the jobs' restore tests).
             if (backup.Summary.Outcome is BackupOutcome.Succeeded or BackupOutcome.Warnings)
-                check = await checks.CheckAfterBackupAsync(item.Config, new UnattendedAccess(borg, location, passphrase.Value, ssh.Access, throttle), report,
-                    cancellationToken);
+                check = await checks.CheckAfterBackupAsync(item.Config with { MaintainedByServer = maintained },
+                    new UnattendedAccess(borg, location, passphrase.Value, ssh.Access, throttle), report, cancellationToken);
             return backup;
         });
         var summary = result.Summary;
@@ -301,7 +317,7 @@ public partial class MainViewModel
     /// <summary>Runs backups and clean-ups – the same for the window, the background and scheduled runs.</summary>
     internal BackupRunner Runner => _runner ??= new BackupRunner(_services.BorgClient, _services.Jobs, _services.Durations, BorgTexts.Describe,
         hooks: _services.Hooks, describeHook: BorgTexts.HookProblem, sourceDrives: SourceDriveLocator.For(_services),
-        reports: _services.Reports);
+        reports: _services.Reports, maintainers: _services.Maintainers);
 
     private BackupRunner? _runner;
 
