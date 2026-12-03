@@ -4044,4 +4044,19 @@ Nur bestätigen, wenn das Zertifikat absichtlich erneuert wurde (Vergleich unter
   <data name="ServerMaintenanceUnknown" xml:space="preserve">
     <value>Wartung</value>
   </data>
+  <data name="NotifyServerTitle" xml:space="preserve">
+    <value>Repositories auf einem BorgStudio Server</value>
+  </data>
+  <data name="NotifyServerHint" xml:space="preserve">
+    <value>Der Server meldet fehlgeschlagene und überfällige Sicherungen und knappen Speicher selbst per E-Mail und Webhook an alle, die es wissen sollen – jeder wählt das auf der Seite des Servers. Für diese Repositories schickt BorgStudio E-Mails und Webhooks nur zu erfolgreichen Sicherungen, Prüfungen und Wiederherstellungstests; alles andere erscheint nur als Desktop-Benachrichtigung. Die tägliche Zusammenfassung umfasst die übrigen Repositories.</value>
+  </data>
+  <data name="NotifyServerOpen" xml:space="preserve">
+    <value>Benachrichtigungen auf {0}</value>
+  </data>
+  <data name="JobEditorServerNotify" xml:space="preserve">
+    <value>Dieses Repository liegt auf einem BorgStudio Server: Der Server meldet fehlgeschlagene und überfällige Sicherungen selbst per E-Mail und Webhook und überwacht auch die Tage ohne Sicherung. BorgStudio zeigt sie als Desktop-Benachrichtigung.</value>
+  </data>
+  <data name="JobEditorServerNotifyOpen" xml:space="preserve">
+    <value>Benachrichtigungen auf dem Server</value>
+  </data>
 </root>

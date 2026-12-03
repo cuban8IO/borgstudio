@@ -31,6 +31,12 @@ public sealed record NotificationMessage(NotificationEvent Event, string Title, 
     /// <summary>Sent with the "Test" button.</summary>
     public bool IsTest { get; init; }
 
+    /// <summary>
+    /// Only as a desktop notification: the repository's server (BorgStudio Server) tells about it by e-mail and webhook
+    /// itself.
+    /// </summary>
+    public bool DesktopOnly { get; init; }
+
     /// <summary>"Title" and the body, for receivers with one text only.</summary>
     public string FullText => $"{Title}\n\n{Body}";
 }

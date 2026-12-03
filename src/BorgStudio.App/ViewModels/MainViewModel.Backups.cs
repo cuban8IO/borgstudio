@@ -55,6 +55,8 @@ public partial class MainViewModel
     {
         _services.Jobs.Save(_jobs);
         ApplySchedules();
+        // A service that watches the jobs (BorgStudio Server) learns about the change.
+        _ = _services.SendReportsAsync();
     }
 
     partial void OnSelectedRepositoryChanged(RepositoryItemViewModel? value)

@@ -117,6 +117,8 @@ public sealed class RunReportsTests : IDisposable
         var backup = _provider.Reports[^1];
         Assert.Equal(result.Summary.ArchiveName, backup.ArchiveName);
         Assert.Equal(result.Repository?.UniqueCompressedSize, backup.UniqueCompressedSize);
+        // The job it belongs to (run by hand only: no next time).
+        Assert.Equal(new RunReportJob(job.Id.ToString(), "Docs", null, 0), backup.Job);
 
         // With the archives afterwards (the server cannot list them itself): the new one, and only what prune kept.
         var location = new RepositoryLocation(_test.Directory.Combine("repo"));
@@ -155,6 +157,51 @@ public sealed class RunReportsTests : IDisposable
             Hostname = "nb", Username = "me", Comment = "before the update", Duration = TimeSpan.FromSeconds(9), OriginalSize = 5000, CompressedSize = 3000, Files = 4,
         }, sent[0]);
         Assert.Null(sent[1].OriginalSize);
+    }
+
+    [Fact]
+    public async Task Jobs_go_to_their_service_when_they_changed()
+    {
+        var now = new DateTime(2026, 12, 3, 9, 0, 0);
+        var daily = new BackupJob
+        {
+            Id = Guid.NewGuid(),
+            Name = "Docs",
+            RepositoryId = _repository.Id,
+            Schedules = [new BackupSchedule { Kind = ScheduleKind.Daily, Time = new TimeOnly(20, 0) }],
+            OverdueDays = 3,
+        };
+        var byHand = new BackupJob { Id = Guid.NewGuid(), Name = "Photos", RepositoryId = _repository.Id };
+        var local = new BackupJob { Id = Guid.NewGuid(), Name = "Local", RepositoryId = _test.Store.Load().Repositories.Single(r => r.Name == "Local").Id };
+
+        Assert.False(_reports.NotifiesCentrally(_repository.Id));
+        Assert.Equal(2, await _reports.SyncJobsAsync([daily, byHand, local], now));
+        var (repository, jobs) = _provider.JobLists.Single(list => list.Repository == _repository.Id);
+        Assert.Equal(
+            [
+                new RunReportJob(daily.Id.ToString(), "Docs", new DateTimeOffset(now.Date.AddHours(20)), 3),
+                new RunReportJob(byHand.Id.ToString(), "Photos", null, 0),
+            ],
+            jobs.OrderBy(job => job.Name));
+        // The other repository of the service learns that it has none.
+        Assert.Empty(_provider.JobLists.Single(list => list.Repository == _other.Id).Jobs);
+
+        // Unchanged: nothing goes.
+        Assert.Equal(0, await _reports.SyncJobsAsync([daily, byHand, local], now.AddMinutes(30)));
+
+        // The next time moved on: it goes again – once the service can be reached.
+        _provider.Unavailable.Add(_repository.Id);
+        Assert.Equal(0, await _reports.SyncJobsAsync([daily, byHand, local], now.AddHours(12)));
+        _provider.Unavailable.Clear();
+        Assert.Equal(1, await _reports.SyncJobsAsync([daily, byHand, local], now.AddHours(12)));
+        Assert.Equal(new DateTimeOffset(now.Date.AddDays(1).AddHours(20)), _provider.JobLists[^1].Jobs.Single(job => job.Name == "Docs").NextRunAt);
+
+        // Refused: not tried again until the jobs change.
+        _provider.Rejected.Add(_repository.Id);
+        Assert.Equal(0, await _reports.SyncJobsAsync([daily], now.AddHours(12)));
+        _provider.Rejected.Clear();
+        Assert.Equal(0, await _reports.SyncJobsAsync([daily], now.AddHours(12)));
+        Assert.Equal(3, _provider.JobLists.Count);
     }
 
     [Fact]
@@ -213,6 +260,19 @@ public sealed class RunReportsTests : IDisposable
                 throw new RunReportRejectedException("gone");
             Received.Add((repository, request.Report.Kind));
             Reports.Add(request.Report);
+            return Task.CompletedTask;
+        }
+
+        public List<(Guid Repository, IReadOnlyList<RunReportJob> Jobs)> JobLists { get; } = [];
+
+        public Task SendJobsAsync(RunJobsRequest request, CancellationToken cancellationToken)
+        {
+            var repository = Guid.Parse(request.Values["id"]);
+            if (Unavailable.Contains(repository))
+                throw new RepositoryUnavailableException("down");
+            if (Rejected.Contains(repository))
+                throw new RunReportRejectedException("gone");
+            JobLists.Add((repository, request.Jobs));
             return Task.CompletedTask;
         }
     }

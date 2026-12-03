@@ -59,6 +59,7 @@ public sealed class DailyCheck(AppServices services)
                 Job = job.Name,
                 JobId = job.Id,
                 Repository = RepositoryName(job.RepositoryId),
+                DesktopOnly = services.Reports.NotifiesCentrally(job.RepositoryId),
             };
             Log(await notifier.SendAsync(settings, message, secrets.Get, cancellationToken), job.Name, NotificationEvent.Overdue);
         }
@@ -66,13 +67,19 @@ public sealed class DailyCheck(AppServices services)
         // The summary, for the channels that want it.
         if (notifier is null || !settings.Channels.Any(channel => channel.Reports(NotificationEvent.Summary)))
             return;
-        var summary = Summary(jobs, history, since, overdue, now, out var problems);
+        // Repositories on a BorgStudio Server are in the server's own summary.
+        var repositories = services.RepositoryStore.Load().Repositories.Where(repository => !services.Reports.NotifiesCentrally(repository.Id)).ToList();
+        var local = jobs.Where(job => repositories.Any(repository => repository.Id == job.RepositoryId)).ToList();
+        if (repositories.Count == 0)
+            return;
+        var summary = Summary(local, repositories, history, since, [.. overdue.Where(entry => local.Contains(entry.Job))], now, out var problems);
         if (problems == 0 && !settings.SummaryWhenAllWell)
             return;
         Log(await notifier.SendAsync(settings, summary, secrets.Get, cancellationToken), "summary", NotificationEvent.Summary);
     }
 
-    private NotificationMessage Summary(IReadOnlyList<BackupJob> jobs, BackupRunHistory history, DateTimeOffset since,
+    private NotificationMessage Summary(IReadOnlyList<BackupJob> jobs, IReadOnlyList<Core.Repositories.RepositoryConfig> repositories,
+        BackupRunHistory history, DateTimeOffset since,
         IReadOnlyList<(BackupJob Job, DateTimeOffset Since)> overdue, DateTime now, out int problems)
     {
         problems = 0;
@@ -95,7 +102,7 @@ public sealed class DailyCheck(AppServices services)
         var store = StorageUsageStore.ForDataDirectory(services.Jobs.DataDirectory);
         var criteria = services.Settings.Load().Notifications.StorageFull;
         var storage = new List<string>();
-        foreach (var repository in services.RepositoryStore.Load().Repositories)
+        foreach (var repository in repositories)
         {
             if (store.Get(repository.Id) is not { } usage || BorgTexts.StorageUsage(usage) is not { } text)
                 continue;

@@ -172,16 +172,24 @@ public sealed partial class ServerProvider(ServerAccounts accounts, ServerHttp h
         }
     }
 
-    // --- Reports for the server's statistics ---
+    // --- Reports for the server's statistics and monitoring ---
 
-    public async Task SendReportAsync(RunReportRequest request, CancellationToken cancellationToken)
+    /// <summary>The server tells about failed and overdue backups and low storage itself (e-mail, webhooks).</summary>
+    public bool NotifiesAboutProblems => true;
+
+    /// <summary>The page of a server (<see cref="ServerAddress.Normalize"/>) where each user chooses which problems reach them and how.</summary>
+    public static string NotificationsPage(string serverUrl) => $"{serverUrl}notifications";
+
+    /// <summary>The repository's server (<see cref="ServerAddress.Normalize"/>); <c>null</c> if none is set.</summary>
+    public static string? ServerOf(IReadOnlyDictionary<string, string> values) => ServerAddress.Normalize(Value(values, ServerKey));
+
+    public Task SendJobsAsync(RunJobsRequest request, CancellationToken cancellationToken) =>
+        SendAsync(request.Values, (client, id) => client.ReportJobsAsync(id, new { jobs = request.Jobs.Select(JobOf) }, cancellationToken));
+
+    public Task SendReportAsync(RunReportRequest request, CancellationToken cancellationToken)
     {
-        if (!Guid.TryParse(Value(request.Values, RepositoryIdKey), out var id))
-            throw new RunReportRejectedException("No repository id.");
         var report = request.Report;
-        try
-        {
-            await ClientFor(Value(request.Values, ServerKey)).ReportAsync(id, new
+        return SendAsync(request.Values, (client, id) => client.ReportAsync(id, new
             {
                 kind = report.Kind.ToString().ToLowerInvariant(),
                 outcome = report.Outcome.ToString().ToLowerInvariant(),
@@ -210,7 +218,26 @@ public sealed partial class ServerProvider(ServerAccounts accounts, ServerHttp h
                     compressedSize = archive.CompressedSize,
                     files = archive.Files,
                 }),
-            }, cancellationToken);
+                job = report.Job is { } job ? JobOf(job) : null,
+            }, cancellationToken));
+    }
+
+    private static object JobOf(RunReportJob job) => new
+    {
+        id = job.Id,
+        name = job.Name,
+        nextRunAt = job.NextRunAt,
+        overdueDays = job.OverdueDays,
+    };
+
+    /// <summary>Sends to the repository on its server; one the server does not take is rejected for good.</summary>
+    private async Task SendAsync(IReadOnlyDictionary<string, string> values, Func<ServerClient, Guid, Task> send)
+    {
+        if (!Guid.TryParse(Value(values, RepositoryIdKey), out var id))
+            throw new RunReportRejectedException("No repository id.");
+        try
+        {
+            await send(ClientFor(Value(values, ServerKey)), id);
         }
         catch (ServerException exception) when (exception.Problem is ServerProblem.NotFound or ServerProblem.Rejected)
         {

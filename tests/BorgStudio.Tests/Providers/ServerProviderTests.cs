@@ -231,6 +231,32 @@ public sealed class ServerProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task Jobs_go_to_the_server_which_tells_about_problems_itself()
+    {
+        var repository = _server.AddRepository("laptop");
+        var next = new DateTimeOffset(2026, 12, 3, 20, 0, 0, TimeSpan.FromHours(1));
+        var job = new RunReportJob("6b1f", "Docs", next, 3);
+        Assert.True(_provider.NotifiesAboutProblems);
+
+        await _provider.SendJobsAsync(new RunJobsRequest(Values(repository.Id), [job, new RunReportJob("77aa", "Photos", null, 0)]), CancellationToken.None);
+
+        var jobs = _server.Jobs[repository.Id];
+        Assert.Equal(2, jobs.Count);
+        Assert.Equal(("6b1f", "Docs", next, 3),
+            (jobs[0]!["id"]!.GetValue<string>(), jobs[0]!["name"]!.GetValue<string>(), jobs[0]!["nextRunAt"]!.GetValue<DateTimeOffset>(), jobs[0]!["overdueDays"]!.GetValue<int>()));
+        Assert.Null(jobs[1]!["nextRunAt"]);
+
+        // A backup names its job.
+        await _provider.SendReportAsync(new RunReportRequest(Values(repository.Id),
+            new RunReport(RunReportKind.Backup, RunReportOutcome.Failed, next, TimeSpan.FromMinutes(1)) { Job = job }), CancellationToken.None);
+        Assert.Equal("6b1f", _server.Reports[^1]["job"]!["id"]!.GetValue<string>());
+
+        await Assert.ThrowsAsync<RunReportRejectedException>(() =>
+            _provider.SendJobsAsync(new RunJobsRequest(Values(Guid.NewGuid()), [job]), CancellationToken.None));
+        Assert.Equal("https://backup.test:8443/notifications", ServerProvider.NotificationsPage(ServerProvider.ServerOf(Values(repository.Id))!));
+    }
+
+    [Fact]
     public async Task A_probe_tells_a_server_from_anything_else()
     {
         var http = new ServerHttp(_server);

@@ -5,6 +5,7 @@ using BorgStudio.App.Services;
 using BorgStudio.Core.Notifications;
 using BorgStudio.Core.Secrets;
 using BorgStudio.Core.Security;
+using BorgStudio.Providers.Server;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -21,8 +22,19 @@ public sealed partial class NotificationEventOption(NotificationEvent notificati
     public partial bool IsChecked { get; set; } = isChecked;
 }
 
+/// <summary>A button to a server's notifications page.</summary>
+public sealed partial class ServerNotificationsLink(string text, string url, IDialogService dialogs)
+{
+    public string Text { get; } = text;
+
+    public string Url { get; } = url;
+
+    [RelayCommand]
+    private Task OpenAsync() => dialogs.OpenUrlAsync(Url);
+}
+
 /// <summary>
-/// Extras → Notifications: the three channels (system notification, e-mail, webhook), which events each reports, a test
+/// Extras → Notifications:the three channels (system notification, e-mail, webhook), which events each reports, a test
 /// per channel, and leaving out repeated problems. The SMTP password and the webhook's token are kept like passphrases.
 /// </summary>
 public sealed partial class NotificationsViewModel : ViewModelBase
@@ -70,7 +82,22 @@ public sealed partial class NotificationsViewModel : ViewModelBase
         FullBackupFailed = settings.StorageFull.BackupFailed;
         DailyTime = settings.DailyTime.ToTimeSpan();
         SummaryWhenAllWell = settings.SummaryWhenAllWell;
+
+        ServerLinks = [.. services.RepositoryStore.Load().Repositories
+            .Where(repository => repository.ProviderId == ServerProvider.ProviderId && services.Reports.NotifiesCentrally(repository.Id))
+            .Select(repository => ServerProvider.ServerOf(repository.ProviderValues))
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .Select(url => new ServerNotificationsLink(BorgTexts.Format(Strings.NotifyServerOpen, ServerAddress.Display(url)),
+                ServerProvider.NotificationsPage(url), services.Dialogs))];
     }
+
+    // --- Repositories on a BorgStudio Server ---
+
+    /// <summary>The servers that hold repositories here: they send e-mails and webhooks about those themselves.</summary>
+    public IReadOnlyList<ServerNotificationsLink> ServerLinks { get; }
+
+    public bool HasServerRepositories => ServerLinks.Count > 0;
 
     /// <summary>The window closes (after saving, or cancelled).</summary>
     public event EventHandler? CloseRequested;

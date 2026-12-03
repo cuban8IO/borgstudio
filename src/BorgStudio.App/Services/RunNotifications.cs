@@ -34,7 +34,11 @@ public sealed class RunNotifications(AppServices services)
             return [];
 
         var config = services.RepositoryStore.Load().Repositories.FirstOrDefault(candidate => candidate.Id == job.RepositoryId);
-        var message = Compose(decision.Event, job, config?.Name, run, BusyHint(job, config, run));
+        var message = Compose(decision.Event, job, config?.Name, run, BusyHint(job, config, run)) with
+        {
+            // The server tells about failed, skipped and recovered backups itself; a successful one only BorgStudio knows of.
+            DesktopOnly = decision.Event != NotificationEvent.Succeeded && services.Reports.NotifiesCentrally(job.RepositoryId),
+        };
         var secrets = new NotificationSecrets(vault, services.SecretStore);
         var results = await notifier.SendAsync(settings, message, secrets.Get, cancellationToken);
         foreach (var result in results)
@@ -57,7 +61,10 @@ public sealed class RunNotifications(AppServices services)
         if (decision is null || !settings.AnyEnabled || (decision.IsRepeat && settings.SuppressRepeats))
             return [];
 
-        var message = ComposeStorage(decision.Event, repository.Name, usage);
+        var message = ComposeStorage(decision.Event, repository.Name, usage) with
+        {
+            DesktopOnly = services.Reports.NotifiesCentrally(repository.Id),
+        };
         var secrets = new NotificationSecrets(vault, services.SecretStore);
         var results = await notifier.SendAsync(settings, message, secrets.Get, cancellationToken);
         foreach (var result in results)

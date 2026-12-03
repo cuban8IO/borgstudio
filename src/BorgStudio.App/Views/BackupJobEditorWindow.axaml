@@ -159,6 +159,10 @@
                         <NumericUpDown Value="{Binding OverdueDays}" Minimum="0" Maximum="365" Increment="1" FormatString="0" Width="120" />
                         <TextBlock Text="{x:Static res:Strings.JobEditorOverdueDays}" VerticalAlignment="Center" />
                     </StackPanel>
+                    <StackPanel Spacing="6" Margin="28,0,0,0" IsVisible="{Binding ServerNotifies}">
+                        <TextBlock Text="{x:Static res:Strings.JobEditorServerNotify}" FontSize="12" Opacity="0.7" TextWrapping="Wrap" />
+                        <Button Content="{x:Static res:Strings.JobEditorServerNotifyOpen}" Command="{Binding OpenServerNotificationsCommand}" />
+                    </StackPanel>
                     <CheckBox IsChecked="{Binding WebhookTrigger}">
                         <TextBlock Text="{x:Static res:Strings.JobEditorWebhook}" TextWrapping="Wrap" />
                     </CheckBox>

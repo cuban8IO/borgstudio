@@ -31,6 +31,8 @@ public sealed class Notifier(SystemNotifier system, EmailSender email, WebhookSe
         var sending = new List<Task<ChannelResult>>();
         if (settings.System.Reports(message.Event))
             sending.Add(TryAsync(NotificationChannelKind.System, () => system.SendAsync(message, cancellationToken)));
+        if (message.DesktopOnly)
+            return await Task.WhenAll(sending);
         if (settings.Email.Reports(message.Event))
             sending.Add(TryAsync(NotificationChannelKind.Email,
                 () => email.SendAsync(settings.Email, message, secret(NotificationSecrets.SmtpPassword), cancellationToken)));

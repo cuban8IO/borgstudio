@@ -62,13 +62,17 @@ public sealed record AppServices(
             Reports.Add(repositoryId, report);
     }
 
-    /// <summary>Delivers the waiting reports; problems only go to logs/reports.log (they are tried again later).</summary>
+    /// <summary>
+    /// Delivers the waiting reports and hands the services the backup jobs that changed; problems only go to
+    /// logs/reports.log (they are tried again later).
+    /// </summary>
     public async Task SendReportsAsync()
     {
         try
         {
             if (Reports.Pending > 0)
                 await Task.Run(() => Reports.SendAsync());
+            await Task.Run(() => Reports.SyncJobsAsync(Jobs.Load(), DateTime.Now));
         }
         catch (Exception exception)
         {

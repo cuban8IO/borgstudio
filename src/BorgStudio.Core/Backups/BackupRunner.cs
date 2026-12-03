@@ -148,7 +148,7 @@ public sealed class BackupRunner(BorgClient borg, BackupJobStore jobs, DurationH
                     };
                     failed = await RunAfterAsync(request, failed, report);
                     failed = Keep(failed);
-                    Report(job.RepositoryId, Repositories.RunReports.FromBackup(failed, null));
+                    Report(job.RepositoryId, Repositories.RunReports.FromBackup(failed, null, job: Repositories.RunReports.JobOf(job, _time.GetLocalNow().DateTime)));
                     return new BackupRunResult(failed, []);
                 }
             }
@@ -183,7 +183,8 @@ public sealed class BackupRunner(BorgClient borg, BackupJobStore jobs, DurationH
         var repository = created.Value?.Repository is { } stats && summary.Cleanup?.FreedBytes is { } freed
             ? stats with { UniqueCompressedSize = Math.Max(0, stats.UniqueCompressedSize - freed) }
             : created.Value?.Repository;
-        Report(job.RepositoryId, Repositories.RunReports.FromBackup(summary, repository, await ListForReportAsync(request, created.Value is not null)));
+        Report(job.RepositoryId, Repositories.RunReports.FromBackup(summary, repository, await ListForReportAsync(request, created.Value is not null),
+            Repositories.RunReports.JobOf(job, _time.GetLocalNow().DateTime)));
         return new BackupRunResult(summary, created.Value?.Warnings ?? [], repository, sourceRoot);
     }
 
