@@ -29,6 +29,17 @@
         <StackPanel Spacing="14">
             <!-- Options -->
             <StackPanel Spacing="8" IsVisible="{Binding IsOptions}">
+                <StackPanel Spacing="8" Margin="0,0,0,8" IsVisible="{Binding CanChooseWay}">
+                    <TextBlock Text="{x:Static res:Strings.RestoreWay}" FontWeight="SemiBold" />
+                    <RadioButton GroupName="way" IsChecked="{Binding ThroughServer}">
+                        <StackPanel Spacing="2">
+                            <TextBlock Text="{x:Static res:Strings.WayThroughServer}" />
+                            <TextBlock Classes="hint" Text="{x:Static res:Strings.RestoreWayServerHint}" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton GroupName="way" IsChecked="{Binding UseBorg}" Content="{x:Static res:Strings.WayWithBorg}" />
+                </StackPanel>
+
                 <TextBlock Text="{x:Static res:Strings.RestoreTarget}" FontWeight="SemiBold" />
 
                 <RadioButton GroupName="target" IsChecked="{Binding ToFolder}" Content="{x:Static res:Strings.RestoreToFolder}" />

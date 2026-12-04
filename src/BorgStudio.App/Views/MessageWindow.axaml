@@ -10,6 +10,7 @@
         <SelectableTextBlock x:Name="MessageText" TextWrapping="Wrap" />
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
             <Button x:Name="ConfirmButton" Classes="accent" IsDefault="True" Click="Confirm_Click" />
+            <Button x:Name="AlternativeButton" IsVisible="False" Click="Alternative_Click" />
             <Button x:Name="CancelButton" IsCancel="True" Click="Cancel_Click" />
         </StackPanel>
     </StackPanel>

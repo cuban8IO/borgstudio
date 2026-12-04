@@ -278,6 +278,73 @@ public sealed class ServerClient(ServerHttp http, string url, string? token, str
         }
     }
 
+    // --- Restoring through the server (repositories it reads) ---
+
+    /// <exception cref="ServerException" />
+    public Task<ServerArchiveList> GetArchivesAsync(Guid repositoryId, CancellationToken cancellationToken) =>
+        RequireAsync<ServerArchiveList>(HttpMethod.Get, $"repositories/{repositoryId}/archives", null, cancellationToken);
+
+    /// <summary>
+    /// Every item of an archive as lines of <c>borg list --json-lines</c>; <c>null</c> when done, else how many items the
+    /// server read so far (it reads the archive first: ask again).
+    /// </summary>
+    /// <exception cref="ServerException" />
+    public async Task<long?> ReadContentsAsync(Guid repositoryId, string archiveId, Action<string> line, CancellationToken cancellationToken)
+    {
+        var path = $"repositories/{repositoryId}/archives/{Uri.EscapeDataString(archiveId)}/contents";
+        using var response = await RawAsync(HttpMethod.Get, path, null, cancellationToken, HttpCompletionOption.ResponseHeadersRead);
+        if (!response.IsSuccessStatusCode)
+            throw await FailureAsync(response, path, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.Accepted)
+            return (await ReadAsync<ContentsPending>(response, cancellationToken))?.IndexingItems ?? 0;
+
+        try
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
+            using var reader = new StreamReader(stream);
+            while (await reader.ReadLineAsync(cancellationToken) is { } text)
+                line(text);
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException && !cancellationToken.IsCancellationRequested)
+        {
+            throw ServerHttp.Unreachable(url, exception);
+        }
+        return null;
+    }
+
+    /// <summary>The items at <paramref name="paths"/> (none: all) as a tar stream with their full paths; the caller disposes it.</summary>
+    /// <exception cref="ServerException" />
+    public async Task<Stream> OpenTarAsync(Guid repositoryId, string archiveId, IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        var path = $"repositories/{repositoryId}/archives/{Uri.EscapeDataString(archiveId)}/tar"
+            + (paths.Count == 0 ? "" : "?" + string.Join('&', paths.Select(item => "path=" + Uri.EscapeDataString(item))));
+        var response = await RawAsync(HttpMethod.Get, path, null, cancellationToken, HttpCompletionOption.ResponseHeadersRead);
+        if (!response.IsSuccessStatusCode)
+        {
+            using (response)
+                throw await FailureAsync(response, path, cancellationToken);
+        }
+        return new ResponseStream(response, await response.Content.ReadAsStreamAsync(cancellationToken));
+    }
+
+    /// <exception cref="ServerException" />
+    public Task<ServerMount> MountAsync(Guid repositoryId, string? archiveId, CancellationToken cancellationToken) =>
+        RequireAsync<ServerMount>(HttpMethod.Post, $"repositories/{repositoryId}/mounts", new { archiveId }, cancellationToken);
+
+    /// <exception cref="ServerException" />
+    public Task UnmountAsync(Guid repositoryId, Guid mountId, CancellationToken cancellationToken) =>
+        SendAsync<object>(HttpMethod.Delete, $"repositories/{repositoryId}/mounts/{mountId}", null, cancellationToken);
+
+    /// <exception cref="ServerException" />
+    public Task<ServerSmbAccess> GetSmbAsync(CancellationToken cancellationToken) =>
+        RequireAsync<ServerSmbAccess>(HttpMethod.Get, "smb", null, cancellationToken);
+
+    /// <exception cref="ServerException" />
+    public Task SetSmbPasswordAsync(string password, CancellationToken cancellationToken) =>
+        SendAsync<object>(HttpMethod.Put, "smb/password", new { password }, cancellationToken);
+
+    private sealed record ContentsPending(bool Indexed, long? IndexingItems);
+
     private async Task<T> RequireAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken) where T : class =>
         await SendAsync<T>(method, path, body, cancellationToken)
         ?? throw new ServerException(ServerProblem.NotAServer, string.Format(CultureInfo.CurrentCulture, Strings.NotAServer, ServerAddress.Display(url)));
@@ -288,8 +355,13 @@ public sealed class ServerClient(ServerHttp http, string url, string? token, str
         if (response.IsSuccessStatusCode)
             return response.StatusCode == HttpStatusCode.NoContent || typeof(T) == typeof(object) ? default : await ReadAsync<T>(response, cancellationToken);
 
+        throw await FailureAsync(response, path, cancellationToken);
+    }
+
+    private async Task<ServerException> FailureAsync(HttpResponseMessage response, string path, CancellationToken cancellationToken)
+    {
         var error = await ReadAsync<ApiError>(response, cancellationToken);
-        throw response.StatusCode switch
+        return response.StatusCode switch
         {
             HttpStatusCode.Unauthorized => new ServerException(ServerProblem.Revoked, string.Format(CultureInfo.CurrentCulture, Strings.Revoked, ServerAddress.Display(url))),
             HttpStatusCode.NotFound when error?.Error == "not_found" && path.StartsWith("repositories/", StringComparison.Ordinal) =>
@@ -299,7 +371,8 @@ public sealed class ServerClient(ServerHttp http, string url, string? token, str
         };
     }
 
-    private async Task<HttpResponseMessage> RawAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
+    private async Task<HttpResponseMessage> RawAsync(HttpMethod method, string path, object? body, CancellationToken cancellationToken,
+        HttpCompletionOption completion = HttpCompletionOption.ResponseContentRead)
     {
         using var request = new HttpRequestMessage(method, new Uri(new Uri(url), "api/v1/" + path));
         if (token is not null)
@@ -308,7 +381,7 @@ public sealed class ServerClient(ServerHttp http, string url, string? token, str
             request.Content = JsonContent.Create(body, options: Json);
         try
         {
-            return await http.Client(url, pinnedCertificate).SendAsync(request, cancellationToken);
+            return await http.Client(url, pinnedCertificate).SendAsync(request, completion, cancellationToken);
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException && !cancellationToken.IsCancellationRequested)
         {
@@ -329,6 +402,71 @@ public sealed class ServerClient(ServerHttp http, string url, string? token, str
     }
 
     private sealed record ApiError(string Error, string Message);
+
+    /// <summary>A response's body that disposes the response with it; a connection that breaks reads as an <see cref="IOException"/>.</summary>
+    private sealed class ResponseStream(HttpResponseMessage response, Stream inner) : Stream
+    {
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            try
+            {
+                return inner.Read(buffer, offset, count);
+            }
+            catch (HttpRequestException exception)
+            {
+                throw new IOException(exception.Message, exception);
+            }
+        }
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                return await inner.ReadAsync(buffer, cancellationToken);
+            }
+            catch (HttpRequestException exception)
+            {
+                throw new IOException(exception.Message, exception);
+            }
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                inner.Dispose();
+                response.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+    }
 }
 
 // --- What the server answers ---
@@ -449,3 +587,32 @@ public sealed record ServerPruneRule(
     int WithinDays = 0,
     string? CreatedBy = null,
     bool CanEdit = false);
+
+/// <summary>The archives of a repository as the server knows them.</summary>
+/// <param name="ServerReads">The server read them itself (it has the passphrase).</param>
+/// <param name="CanReadContents">This account may look inside (owner, administrators, full share).</param>
+public sealed record ServerArchiveList(bool ServerReads, bool CanReadContents, DateTimeOffset? ListedAt, IReadOnlyList<ServerArchive> Archives);
+
+/// <summary>An archive as the server knows it.</summary>
+/// <param name="Id">borg's archive id.</param>
+public sealed record ServerArchive(
+    string Id,
+    string Name,
+    DateTimeOffset Start,
+    string? Hostname,
+    string? Username,
+    string? Comment,
+    double? DurationSeconds,
+    long? OriginalSize,
+    long? CompressedSize,
+    long? AddedSize,
+    long? Files);
+
+/// <summary>A mount on the server, shared over SMB.</summary>
+/// <param name="ArchiveId">borg's id of the mounted archive; <c>null</c> for the whole repository.</param>
+public sealed record ServerMount(
+    Guid Id, string? ArchiveId, string? ArchiveName, string? Share, string? SmbPath, string? SmbUrl, string MountedBy, DateTimeOffset MountedAt,
+    DateTimeOffset ExpiresAt);
+
+/// <summary>How this account signs in to the server's SMB shares.</summary>
+public sealed record ServerSmbAccess(bool Available, bool HasPassword, string User, string Host, DateTimeOffset? PasswordSetAt);

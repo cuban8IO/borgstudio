@@ -23,7 +23,9 @@ public sealed class BorgMount
 {
     private readonly Func<bool, Task<bool>> _unmount;
 
-    internal BorgMount(string path, string? windowsPath, Task<BorgError?> ended, Func<bool, Task<bool>> unmount)
+    /// <param name="ended">Completes when the mount is gone (see <see cref="Ended"/>).</param>
+    /// <param name="unmount">Unmounts (see <see cref="UnmountAsync"/>).</param>
+    public BorgMount(string path, string? windowsPath, Task<BorgError?> ended, Func<bool, Task<bool>> unmount)
     {
         Path = path;
         WindowsPath = windowsPath;

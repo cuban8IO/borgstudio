@@ -277,6 +277,11 @@ section gets the new version number.
 - BorgStudio reports its backup jobs with their next scheduled time to the BorgStudio Server (when they change, and with
   each backup), so the server notices overdue backups even while the computer is off. Plugin API:
   `IRunReportReceiver.SendJobsAsync`, `NotifiesAboutProblems`. Needs BorgStudio Server 0.7 or newer.
+- Repositories the BorgStudio Server reads work without borg on this computer: the archive list and the contents for
+  browsing and searching come from the server (borg takes over when the server cannot be reached). Restoring asks
+  whether the server sends the files or borg restores them here; mounting asks whether the server mounts the archive
+  and shares it over SMB – BorgStudio then signs in to the share (Windows, macOS, Linux) with a password it keeps in the
+  vault and opens it. Plugin API: `IRepositoryReader`. Needs BorgStudio Server 0.7 or newer.
 
 **Changed**
 - For repositories on a BorgStudio Server, the server tells about failed and overdue backups and low storage by e-mail

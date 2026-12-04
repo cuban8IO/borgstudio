@@ -1,3 +1,4 @@
+using System.Formats.Tar;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -53,6 +54,32 @@ public sealed class FakeBorgStudioServer : HttpMessageHandler
     public Dictionary<Guid, ServerCheck> LastChecks { get; } = [];
 
     public List<(HttpMethod Method, string Path, string? Token)> Requests { get; } = [];
+
+    /// <summary>Repository id → its archives as the server read them (only listed if the server reads the repository).</summary>
+    public Dictionary<Guid, List<ServerArchive>> Archives { get; } = [];
+
+    /// <summary>The account may look inside the archives.</summary>
+    public bool CanReadContents { get; set; } = true;
+
+    /// <summary>What every archive contains: (type, path, size), as borg lists it.</summary>
+    public List<(string Type, string Path, long Size)> Contents { get; set; } = FakeBorg.DefaultContents;
+
+    /// <summary>How often the contents answer "still indexing" first.</summary>
+    public int ContentsPendingPolls { get; set; }
+
+    /// <summary>The paths of every tar asked for.</summary>
+    public List<IReadOnlyList<string>> TarRequests { get; } = [];
+
+    /// <summary>The mounts made (and kept) on the server.</summary>
+    public List<ServerMount> Mounts { get; } = [];
+
+    public List<Guid> Unmounted { get; } = [];
+
+    /// <summary>Samba is set up on the server.</summary>
+    public bool SmbAvailable { get; set; } = true;
+
+    /// <summary>The user's SMB password, once set.</summary>
+    public string? SmbPassword { get; set; }
 
     /// <summary>How the pairing ends: "approved", "denied" or "expired"; <see cref="PendingPolls"/> answers "pending" first.</summary>
     public string PairingDecision { get; set; } = "approved";
@@ -134,6 +161,16 @@ public sealed class FakeBorgStudioServer : HttpMessageHandler
         }
         if (path == "repositories" && request.Method == HttpMethod.Get)
             return Answer(Repositories);
+        if (path == "smb")
+            return Answer(new ServerSmbAccess(SmbAvailable, SmbPassword is not null, "alice", "backup.test", null));
+        if (path == "smb/password" && request.Method == HttpMethod.Put)
+        {
+            var password = body!["password"]!.GetValue<string>();
+            if (password.Length < 8)
+                return Error((HttpStatusCode)422, "rejected", "The password needs at least 8 characters.");
+            SmbPassword = password;
+            return new HttpResponseMessage(HttpStatusCode.NoContent);
+        }
         if (path == "repositories" && request.Method == HttpMethod.Post)
         {
             if (!MayCreate)
@@ -203,9 +240,74 @@ public sealed class FakeBorgStudioServer : HttpMessageHandler
                 case [_, _, "jobs"] when request.Method == HttpMethod.Put:
                     Jobs[id] = body!["jobs"]!.AsArray();
                     return new HttpResponseMessage(HttpStatusCode.NoContent);
+                case [_, _, "archives"] when request.Method == HttpMethod.Get:
+                    var reads = StoredPassphrases.ContainsKey(id);
+                    return Answer(new ServerArchiveList(reads, reads && CanReadContents, reads ? DateTimeOffset.UtcNow : null,
+                        reads ? Archives.GetValueOrDefault(id) ?? [] : []));
+                case [_, _, "archives", var archiveId, "contents"] when request.Method == HttpMethod.Get:
+                    if (!CanReadContents)
+                        return Error((HttpStatusCode)422, "rejected", "This access may not look inside the archives.");
+                    if (Archives.GetValueOrDefault(id)?.Any(archive => archive.Id == Uri.UnescapeDataString(archiveId)) != true)
+                        return Error(HttpStatusCode.NotFound, "not_found", "The archive does not exist.");
+                    if (ContentsPendingPolls > 0)
+                    {
+                        ContentsPendingPolls--;
+                        return Answer(new { indexed = false, indexingItems = 2 }, HttpStatusCode.Accepted);
+                    }
+                    var lines = string.Concat(Contents.Select(entry => JsonSerializer.Serialize(new
+                    {
+                        type = entry.Type, mode = entry.Type == "d" ? "drwxr-xr-x" : "-rw-r--r--", path = entry.Path, size = entry.Size,
+                        mtime = "2026-11-05T10:20:30.000000", linktarget = entry.Type == "l" ? "letter.txt" : "",
+                    }) + "\n"));
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(lines, System.Text.Encoding.UTF8, "application/x-ndjson") };
+                case [_, _, "archives", _, "tar"] when request.Method == HttpMethod.Get:
+                    var paths = request.RequestUri!.Query.TrimStart('?').Split('&', StringSplitOptions.RemoveEmptyEntries)
+                        .Select(pair => pair.Split('=', 2)).Where(pair => pair[0] == "path").Select(pair => Uri.UnescapeDataString(pair[1])).ToList();
+                    TarRequests.Add(paths);
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Tar(paths)) };
+                case [_, _, "mounts"] when request.Method == HttpMethod.Post:
+                    var mountedId = body!["archiveId"]?.GetValue<string>();
+                    var existing = Mounts.FindIndex(mount => mount.ArchiveId == mountedId);
+                    var share = $"bs-{Mounts.Count + 1}";
+                    var mount = existing >= 0
+                        ? Mounts[existing] with { ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(30) }
+                        : new ServerMount(Guid.NewGuid(), mountedId, Archives.GetValueOrDefault(id)?.FirstOrDefault(archive => archive.Id == mountedId)?.Name,
+                            share, $@"\\backup.test\{share}", $"smb://backup.test/{share}", "alice", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddMinutes(30));
+                    if (existing >= 0)
+                        Mounts[existing] = mount;
+                    else
+                        Mounts.Add(mount);
+                    return Answer(mount, existing >= 0 ? HttpStatusCode.OK : HttpStatusCode.Created);
+                case [_, _, "mounts", var mountId] when request.Method == HttpMethod.Delete:
+                    Unmounted.Add(Guid.Parse(mountId));
+                    Mounts.RemoveAll(mount => mount.Id == Guid.Parse(mountId));
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
         }
         return Error(HttpStatusCode.NotFound, "not_found", "There is no such interface.");
+    }
+
+    /// <summary>The files below <paramref name="paths"/> (all if none) with their folders, each with the text "from server".</summary>
+    private byte[] Tar(IReadOnlyList<string> paths)
+    {
+        using var output = new MemoryStream();
+        using (var writer = new TarWriter(output, TarEntryFormat.Pax, leaveOpen: true))
+        {
+            foreach (var (type, path, _) in Contents)
+            {
+                if (paths.Count > 0 && !paths.Any(prefix => path == prefix || path.StartsWith(prefix + "/", StringComparison.Ordinal)))
+                    continue;
+                if (type == "d")
+                    writer.WriteEntry(new PaxTarEntry(TarEntryType.Directory, path + "/"));
+                else if (type == "-")
+                    writer.WriteEntry(new PaxTarEntry(TarEntryType.RegularFile, path)
+                    {
+                        DataStream = new MemoryStream("from server"u8.ToArray()),
+                        ModificationTime = new DateTimeOffset(2026, 11, 5, 10, 20, 30, TimeSpan.Zero),
+                    });
+            }
+        }
+        return output.ToArray();
     }
 
     /// <summary>A new pairing: the token works again (it stands for the new one).</summary>

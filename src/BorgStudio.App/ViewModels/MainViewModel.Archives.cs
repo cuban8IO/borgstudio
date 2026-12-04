@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using BorgStudio.App.Resources;
+using BorgStudio.App.Services;
 using BorgStudio.Core.Borg;
 using BorgStudio.Core.Progress;
 using BorgStudio.Plugins;
@@ -162,11 +163,11 @@ public partial class MainViewModel
     [RelayCommand(CanExecute = nameof(CanLoadArchives))]
     private Task RefreshArchivesAsync() => ArchivesLoad = SyncArchivesAsync(SelectedRepository!, refresh: true);
 
-    // borg locks the repository during a backup; other borg calls wait.
+    // borg locks the repository during a backup; other borg calls wait. A server that reads the repository lists it without borg.
     private bool CanLoadArchives() =>
         !IsLoadingArchives && !IsBackupRunning && !IsWorking && SelectedRepository?.Location is not null
         && !IsWorkedOnElsewhere(SelectedRepository.Config.Id)
-        && Borg is { Support: BorgSupport.Supported };
+        && (HasBorg || ReaderOf(SelectedRepository) is not null);
 
     [RelayCommand(CanExecute = nameof(CanLoadMoreDetails))]
     private async Task LoadMoreArchiveDetailsAsync()
@@ -186,13 +187,22 @@ public partial class MainViewModel
     }
 
     private bool CanLoadMoreDetails() =>
-        CanLoadArchives() && _archivesOf is { } id && id == SelectedRepository!.Config.Id && LeadingDetails < Archives.Count;
+        CanLoadArchives() && _archivesOf is { } id && id == SelectedRepository!.Config.Id && LeadingDetails < Archives.Count
+        && !ArchivesFromServer(SelectedRepository);
 
     /// <param name="refresh">Fetch the details of the newest archives again, even if they are cached.</param>
     private async Task SyncArchivesAsync(RepositoryItemViewModel item, bool refresh)
     {
         var repositoryId = item.Config.Id;
         ArchivesError = null;
+        if (ReaderOf(item) is { } reader && await SyncServerArchivesAsync(item, reader))
+            return;
+        // The server does not read it, and borg is not (yet) found here: the cached archives stay.
+        if (!HasBorg)
+        {
+            RestoreArchivesStatus();
+            return;
+        }
         if (await ConnectAsync(item) is not { } location)
         {
             ArchivesError = item.ResultText;
@@ -278,17 +288,19 @@ public partial class MainViewModel
     }
 
     /// <summary>Login and passphrase for the archives of <paramref name="item"/>, asked once per selection.</summary>
-    private async Task<(SshAccessHolder Ssh, PassphraseHolder Passphrase)?> GetArchiveAccessAsync(RepositoryItemViewModel item, RepositoryLocation location)
+    /// <param name="dialogs">Asks on top of another window (the main window's if not given).</param>
+    private async Task<(SshAccessHolder Ssh, PassphraseHolder Passphrase)?> GetArchiveAccessAsync(RepositoryItemViewModel item, RepositoryLocation location,
+        IDialogService? dialogs = null)
     {
         if (_archiveAccess is { } cached && _archiveAccessOf == item.Config.Id)
             return cached;
 
-        if (await GetSshAccessAsync(item, location) is not { } ssh)
+        if (await GetSshAccessAsync(item, location, dialogs) is not { } ssh)
         {
             ArchivesError = item.ResultText;
             return null;
         }
-        if (await GetPassphraseAsync(item) is not { } passphrase)
+        if (await GetPassphraseAsync(item, dialogs) is not { } passphrase)
             return null;
 
         _archiveAccess = (ssh, passphrase);

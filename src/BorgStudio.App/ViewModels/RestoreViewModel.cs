@@ -21,7 +21,8 @@ public enum RestoreStage
 /// <summary>
 /// Restoring files and folders of an archive: into a folder (directly or with the full path) or back to the original
 /// location. Before writing it checks what would be overwritten and asks; then borg runs with progress, pace and
-/// remaining time.
+/// remaining time. For a repository its server reads, the server sends the files – or, if the user chooses so, borg
+/// on this computer restores them.
 /// </summary>
 public sealed partial class RestoreViewModel : ViewModelBase
 {
@@ -75,6 +76,31 @@ public sealed partial class RestoreViewModel : ViewModelBase
     public bool IsDone => Stage == RestoreStage.Done;
 
     // --- Options ---
+
+    /// <summary>The executor given restores through the repository's server (BorgStudio Server), not with borg here.</summary>
+    public bool FromServer { get; init; }
+
+    /// <summary>
+    /// For a restore <see cref="FromServer"/>: restoring with borg on this computer instead – login and passphrase are
+    /// asked for when it is chosen (with the dialogs given); <c>null</c> if borg cannot do it here.
+    /// </summary>
+    public Func<IDialogService, Task<RestoreExecutor?>>? BorgWay { get; init; }
+
+    /// <summary>Both ways are possible: the dialog asks which.</summary>
+    public bool CanChooseWay => FromServer && BorgWay is not null;
+
+    /// <summary>The server sends the files (the default when it can).</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(UseBorg))]
+    public partial bool ThroughServer { get; set; } = true;
+
+    public bool UseBorg
+    {
+        get => !ThroughServer;
+        set => ThroughServer = !value;
+    }
+
+    private bool RestoresThroughServer => FromServer && ThroughServer;
 
     public bool CanRestoreToOriginal { get; }
 
@@ -195,14 +221,26 @@ public sealed partial class RestoreViewModel : ViewModelBase
                 return;
             }
 
+            var extract = _extract;
+            if (FromServer && !ThroughServer)
+            {
+                if (await BorgWay!(Dialogs) is not { } borg)
+                {
+                    Stage = RestoreStage.Options;
+                    Error = Strings.RestoreBorgUnavailable;
+                    return;
+                }
+                extract = borg;
+            }
+
             var warnings = new List<string>();
             for (var index = 0; index < plan.Runs.Count; index++)
             {
                 var run = plan.Runs[index];
                 Progress.Start(plan.Runs.Count > 1 ? BorgTexts.Format(Strings.RestoreRunningDrive, run.Label, index + 1, plan.Runs.Count)
-                    : Strings.RestoreRunning, _expectedPreparing, cancellation.Cancel, BorgTexts.Rate);
+                    : Strings.RestoreRunning, RestoresThroughServer ? null : _expectedPreparing, cancellation.Cancel, BorgTexts.Rate);
                 var progress = new ViewModelProgress<BorgExtractProgress>(this, Report);
-                var result = await _extract(run, progress, cancellation.Token);
+                var result = await extract(run, progress, cancellation.Token);
                 if (!result.Succeeded)
                 {
                     Finish(result.Error!.Kind == BorgErrorKind.Cancelled ? Strings.RestoreCancelled
@@ -243,7 +281,8 @@ public sealed partial class RestoreViewModel : ViewModelBase
             Error = Strings.RestoreFolderRequired;
             return null;
         }
-        if (_runtime == BorgRuntime.Wsl && BorgClient.ToWslPath(TargetFolder) is null)
+        // borg in WSL reaches only Windows drives; the server's files are written here directly.
+        if (!RestoresThroughServer && _runtime == BorgRuntime.Wsl && BorgClient.ToWslPath(TargetFolder) is null)
         {
             Error = BorgTexts.Format(Strings.RestoreFolderUnreachable, TargetFolder);
             return null;

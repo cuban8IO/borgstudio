@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using BorgStudio.App.Resources;
+using BorgStudio.App.Services;
 using BorgStudio.Core.Borg;
 using BorgStudio.Core.Progress;
 using BorgStudio.Core.Repositories;
@@ -258,8 +259,10 @@ public partial class MainViewModel
     /// How borg logs in (<c>Access</c> is <c>null</c> for local repositories); <c>null</c> if that's not possible –
     /// the reason is shown on the item. A server not known yet must be confirmed first.
     /// </summary>
-    private async Task<SshAccessHolder?> GetSshAccessAsync(RepositoryItemViewModel item, RepositoryLocation location)
+    private async Task<SshAccessHolder?> GetSshAccessAsync(RepositoryItemViewModel item, RepositoryLocation location,
+        IDialogService? dialogs = null)
     {
+        dialogs ??= _services.Dialogs;
         if (location.Ssh is not { } endpoint)
             return new SshAccessHolder(null);
 
@@ -277,7 +280,7 @@ public partial class MainViewModel
 
         try
         {
-            if (!await VaultAccess.EnsureUnlockedAsync(_services.Vault, _services.Dialogs))
+            if (!await VaultAccess.EnsureUnlockedAsync(_services.Vault, dialogs))
                 return null;
         }
         catch (SecretBoxException exception)
@@ -295,7 +298,7 @@ public partial class MainViewModel
         var trust = _services.SshTrust;
         if (!trust.IsKnown(endpoint.Host, endpoint.Port))
         {
-            var (hostKey, problem) = await SshTrustDialog.EnsureTrustedAsync(trust, endpoint, _services.Dialogs);
+            var (hostKey, problem) = await SshTrustDialog.EnsureTrustedAsync(trust, endpoint, dialogs);
             if (hostKey is null)
             {
                 item.ShowResult(problem!, isError: true);
@@ -309,15 +312,16 @@ public partial class MainViewModel
     private sealed record SshAccessHolder(SshAccess? Access);
 
     /// <summary>The passphrase to use (<c>Value</c> is <c>null</c> for unencrypted repositories); <c>null</c> if cancelled.</summary>
-    private async Task<PassphraseHolder?> GetPassphraseAsync(RepositoryItemViewModel item)
+    private async Task<PassphraseHolder?> GetPassphraseAsync(RepositoryItemViewModel item, IDialogService? dialogs = null)
     {
+        dialogs ??= _services.Dialogs;
         var mode = item.Config.PassphraseMode;
         if (mode == PassphraseMode.None)
             return new PassphraseHolder(null);
 
         if (mode is PassphraseMode.Vault or PassphraseMode.Stored)
         {
-            var (stored, cancelled, error) = await new PassphraseStore(_services).GetAsync(item.Config, mode, _services.Dialogs);
+            var (stored, cancelled, error) = await new PassphraseStore(_services).GetAsync(item.Config, mode, dialogs);
             if (cancelled)
                 return null;
             if (stored is not null)
@@ -327,7 +331,7 @@ public partial class MainViewModel
         }
 
         // Asked for every time – or stored but missing (e.g. after resetting the vault).
-        var entered = await _services.Dialogs.AskPassphraseAsync(item.Name);
+        var entered = await dialogs.AskPassphraseAsync(item.Name);
         return entered is null ? null : new PassphraseHolder(entered);
     }
 

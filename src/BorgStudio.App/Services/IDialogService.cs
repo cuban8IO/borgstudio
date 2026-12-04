@@ -9,6 +9,9 @@ public interface IDialogService
     /// <param name="cancelText">Label of the other button; "Cancel" if not given.</param>
     Task<bool> ConfirmAsync(string title, string message, string confirmText, string? cancelText = null);
 
+    /// <summary>Two ways and "Cancel": <c>true</c> for <paramref name="firstText"/>, <c>false</c> for <paramref name="secondText"/>, <c>null</c> if cancelled.</summary>
+    Task<bool?> ChooseAsync(string title, string message, string firstText, string secondText);
+
     /// <param name="buttonText">The button's text; "OK" if not given.</param>
     Task ShowMessageAsync(string title, string message, string? buttonText = null);
 

@@ -44,6 +44,9 @@ public enum BorgErrorKind
     /// <summary>A repository on an SFTP server needs sshfs where borg runs, and it is not installed.</summary>
     SshfsMissing,
 
+    /// <summary>The service BorgStudio reads the repository through (BorgStudio Server) refused; the message tells why.</summary>
+    Refused,
+
     Other,
 }
 

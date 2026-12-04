@@ -902,12 +902,45 @@ public sealed class TestServices : IDisposable
             Autostart,
             Notifier,
             new HookRunner(HookProcesses, FakeBorg.WslExecutable),
-            SystemState);
+            SystemState)
+        {
+            Smb = Smb,
+        };
     }
+
+    /// <summary>Signing in to a server's SMB shares.</summary>
+    public FakeSmbShares Smb { get; } = new();
 
     public KnownHostsFile KnownHosts => new(SshKeys.KnownHostsFile);
 
     public void Dispose() => Directory.Dispose();
+}
+
+/// <summary>SMB shares in memory: connecting works with <see cref="Password"/> and gives a folder named after the mount.</summary>
+public sealed class FakeSmbShares : BorgStudio.App.Services.ISmbShares
+{
+    public string Password { get; set; } = "share-password";
+
+    public string Root { get; set; } = Path.GetTempPath();
+
+    /// <summary>Every sign-in: the share and the user.</summary>
+    public List<(string? Share, string User)> Connects { get; } = [];
+
+    public List<string?> Disconnects { get; } = [];
+
+    public Task<string> ConnectAsync(RemoteMount mount, string user, string password, CancellationToken cancellationToken)
+    {
+        Connects.Add((mount.SmbPath, user));
+        if (password != Password)
+            throw new BorgStudio.App.Services.SmbSignInException("The user name or password is incorrect.");
+        return Task.FromResult(Path.Combine(Root, mount.Id));
+    }
+
+    public Task DisconnectAsync(RemoteMount mount)
+    {
+        Disconnects.Add(mount.SmbPath);
+        return Task.CompletedTask;
+    }
 }
 
 public sealed class FakeSecretStore(bool available = true) : ISecretStore
@@ -965,6 +998,16 @@ public sealed class FakeDialogs : IDialogService
         Shown.Add(title);
         Messages.Add(message);
         return Task.FromResult(ConfirmAnswers.Count > 0 && ConfirmAnswers.Dequeue());
+    }
+
+    /// <summary>Answers to "which way" (true: the first, false: the second; none left: cancelled).</summary>
+    public Queue<bool?> Choices { get; } = [];
+
+    public Task<bool?> ChooseAsync(string title, string message, string firstText, string secondText)
+    {
+        Shown.Add(title);
+        Messages.Add(message);
+        return Task.FromResult(Choices.Count > 0 ? Choices.Dequeue() : null);
     }
 
     public Task ShowMessageAsync(string title, string message, string? buttonText = null)

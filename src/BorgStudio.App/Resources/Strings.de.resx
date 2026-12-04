@@ -4059,4 +4059,40 @@ Nur bestätigen, wenn das Zertifikat absichtlich erneuert wurde (Vergleich unter
   <data name="JobEditorServerNotifyOpen" xml:space="preserve">
     <value>Benachrichtigungen auf dem Server</value>
   </data>
+  <data name="MountWayTitle" xml:space="preserve">
+    <value>Einhängen</value>
+  </data>
+  <data name="MountWayMessage" xml:space="preserve">
+    <value>Der BorgStudio Server liest dieses Repository. Soll er das Archiv einhängen und über das Netzwerk (SMB) freigeben, oder soll borg es auf diesem Computer einhängen?</value>
+  </data>
+  <data name="WayThroughServer" xml:space="preserve">
+    <value>Über den Server</value>
+  </data>
+  <data name="WayWithBorg" xml:space="preserve">
+    <value>Lokal mit borg</value>
+  </data>
+  <data name="MountServerNoShares" xml:space="preserve">
+    <value>der Server gibt Einhängungen nicht per SMB frei (Samba ist dort nicht eingerichtet).</value>
+  </data>
+  <data name="SmbPasswordTitle" xml:space="preserve">
+    <value>Passwort für die Freigaben des Servers</value>
+  </data>
+  <data name="SmbPasswordNew" xml:space="preserve">
+    <value>Lege ein Passwort für die Freigaben auf {1} fest (Benutzer {0}), mindestens 8 Zeichen. BorgStudio merkt es sich im Tresor.</value>
+  </data>
+  <data name="SmbPasswordAsk" xml:space="preserve">
+    <value>Passwort für die Freigaben auf {1} (Benutzer {0}):</value>
+  </data>
+  <data name="SmbPasswordWrong" xml:space="preserve">
+    <value>Anmelden fehlgeschlagen: {0}</value>
+  </data>
+  <data name="RestoreWay" xml:space="preserve">
+    <value>Weg</value>
+  </data>
+  <data name="RestoreWayServerHint" xml:space="preserve">
+    <value>Der Server liest das Archiv und schickt die Dateien – borg wird hier nicht gebraucht.</value>
+  </data>
+  <data name="RestoreBorgUnavailable" xml:space="preserve">
+    <value>borg kommt nicht an das Repository (Anmeldung oder Passphrase fehlt).</value>
+  </data>
 </root>
