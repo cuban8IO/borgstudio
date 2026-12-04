@@ -274,6 +274,15 @@ section gets the new version number.
   the server); the server gets the passphrase, the check interval and the clean-up rules of the jobs, *Check* runs on the
   server, and the server's card offers to hand over a repository BorgStudio maintains itself. Plugin API:
   `IRepositoryMaintainer`. Needs BorgStudio Server 0.7 or newer.
+- BorgStudio reports its backup jobs with their next scheduled time to the BorgStudio Server (when they change, and with
+  each backup), so the server notices overdue backups even while the computer is off. Plugin API:
+  `IRunReportReceiver.SendJobsAsync`, `NotifiesAboutProblems`. Needs BorgStudio Server 0.7 or newer.
+
+**Changed**
+- For repositories on a BorgStudio Server, the server tells about failed and overdue backups and low storage by e-mail
+  and webhook itself: BorgStudio shows them as desktop notifications only and sends e-mails and webhooks just for
+  successful backups, its checks and restore tests. The daily summary covers the other repositories. The notification
+  settings and the job editor link to the server's notifications page.
 
 ### 0.6.0 – 2026-11-30
 

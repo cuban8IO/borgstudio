@@ -4064,4 +4064,19 @@ Only confirm it if the certificate was renewed on purpose (compare under Setting
   <data name="ServerMaintenanceUnknown" xml:space="preserve">
     <value>maintenance</value>
   </data>
+  <data name="NotifyServerTitle" xml:space="preserve">
+    <value>Repositories on a BorgStudio Server</value>
+  </data>
+  <data name="NotifyServerHint" xml:space="preserve">
+    <value>The server tells about failed and overdue backups and storage running low itself, by e-mail and webhook, to everyone who should know – each person chooses on the server's page. For these repositories, BorgStudio sends e-mails and webhooks only about successful backups, its checks and restore tests; everything else appears as a desktop notification only. The daily summary covers the other repositories.</value>
+  </data>
+  <data name="NotifyServerOpen" xml:space="preserve">
+    <value>Notifications on {0}</value>
+  </data>
+  <data name="JobEditorServerNotify" xml:space="preserve">
+    <value>This repository is on a BorgStudio Server: the server tells about failed and overdue backups by e-mail and webhook itself, and watches the days without a backup too. BorgStudio shows them as desktop notifications.</value>
+  </data>
+  <data name="JobEditorServerNotifyOpen" xml:space="preserve">
+    <value>Notifications on the server</value>
+  </data>
 </root>

@@ -25,6 +25,9 @@ public sealed class RunReports(string directory, PluginCatalog plugins, Reposito
     /// <summary>Per repository, a fingerprint of the archive list last queued: the same list is not sent again.</summary>
     private const string ListsDirectory = "lists";
 
+    /// <summary>Per repository, a fingerprint of the jobs last handed over: the same jobs are not sent again.</summary>
+    private const string JobsDirectory = "jobs";
+
     public static RunReports ForDataDirectory(string dataDirectory, PluginCatalog plugins, RepositoryStore repositories) =>
         new(Path.Combine(dataDirectory, "reports"), plugins, repositories);
 
@@ -35,6 +38,50 @@ public sealed class RunReports(string directory, PluginCatalog plugins, Reposito
 
     /// <summary>Whether the repository's provider takes reports (only then is it worth listing archives for them).</summary>
     public bool Accepts(Guid repositoryId) => Receiver(repositoryId) is not null;
+
+    /// <summary>
+    /// Whether the repository's service tells about problems itself (BorgStudio Server): then BorgStudio sends no e-mail
+    /// or webhook messages about them.
+    /// </summary>
+    public bool NotifiesCentrally(Guid repositoryId) => Receiver(repositoryId)?.Receiver.NotifiesAboutProblems == true;
+
+    /// <summary>
+    /// Hands each service the backup jobs of its repositories with their next scheduled time – only where they changed
+    /// since they were last handed over. A service that cannot be reached gets them next time. Returns how many lists went
+    /// out.
+    /// </summary>
+    public async Task<int> SyncJobsAsync(IReadOnlyList<BackupJob> jobs, DateTime now, CancellationToken cancellationToken = default)
+    {
+        var sent = 0;
+        foreach (var repository in repositories.Load().Repositories)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (plugins.FindRepositoryProvider(repository.ProviderId) is not IRunReportReceiver receiver)
+                continue;
+            List<RunReportJob> list = [.. jobs.Where(job => job.RepositoryId == repository.Id).OrderBy(job => job.Id).Select(job => JobOf(job, now))];
+            var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(
+                JsonSerializer.Serialize(new { repository.ProviderValues, list }, RepositoryStore.JsonOptions))));
+            var file = Path.Combine(directory, JobsDirectory, $"{repository.Id:N}.sha256");
+            if (ReadText(file) == fingerprint)
+                continue;
+            try
+            {
+                await receiver.SendJobsAsync(new RunJobsRequest(repository.ProviderValues, list), cancellationToken);
+                sent++;
+            }
+            catch (RunReportRejectedException)
+            {
+                // Not taken: not tried again until the jobs change.
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+            {
+                // Unreachable, no credentials now, or a plugin's failure: next time.
+                continue;
+            }
+            WriteText(file, fingerprint);
+        }
+        return sent;
+    }
 
     /// <summary>
     /// Queues the repository's archives as BorgStudio listed them just now – unless the provider takes no reports, or the
@@ -135,11 +182,16 @@ public sealed class RunReports(string directory, PluginCatalog plugins, Reposito
 
     private string ListFile(Guid repositoryId) => Path.Combine(directory, ListsDirectory, $"{repositoryId:N}.sha256");
 
-    private string? ListedBefore(Guid repositoryId)
+    private string? ListedBefore(Guid repositoryId) => ReadText(ListFile(repositoryId));
+
+    // Then the same list may go once more.
+    private void RememberList(Guid repositoryId, IReadOnlyList<ReportedArchive> list) => WriteText(ListFile(repositoryId), Fingerprint(list));
+
+    private static string? ReadText(string file)
     {
         try
         {
-            return File.Exists(ListFile(repositoryId)) ? File.ReadAllText(ListFile(repositoryId)).Trim() : null;
+            return File.Exists(file) ? File.ReadAllText(file).Trim() : null;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -147,16 +199,16 @@ public sealed class RunReports(string directory, PluginCatalog plugins, Reposito
         }
     }
 
-    private void RememberList(Guid repositoryId, IReadOnlyList<ReportedArchive> list)
+    /// <summary>Remembers a fingerprint; if that fails, the same thing is only sent once more.</summary>
+    private static void WriteText(string file, string text)
     {
         try
         {
-            System.IO.Directory.CreateDirectory(Path.Combine(directory, ListsDirectory));
-            AtomicFile.WriteAllText(ListFile(repositoryId), Fingerprint(list));
+            System.IO.Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+            AtomicFile.WriteAllText(file, text);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            // Then the same list may go once more.
         }
     }
 
@@ -223,8 +275,19 @@ public sealed class RunReports(string directory, PluginCatalog plugins, Reposito
             Files = archive.Stats?.Files,
         })];
 
+    /// <summary>
+    /// A job as a service watches it: its next scheduled time after <paramref name="now"/> (local time, none if it runs
+    /// only by hand) and its days without a backup before it counts as overdue (0: not watched).
+    /// </summary>
+    public static RunReportJob JobOf(BackupJob job, DateTime now) =>
+        new(job.Id.ToString(), job.Name,
+            job.IsScheduled && ScheduleCalendar.Next(job.Schedules, now) is { } next ? new DateTimeOffset(DateTime.SpecifyKind(next, DateTimeKind.Unspecified)) : null,
+            Math.Clamp(job.OverdueDays, 0, 365));
+
     /// <summary>A backup (not one that never started), the repository's figures and (if listed) its archives afterwards.</summary>
-    public static RunReport? FromBackup(BackupRunSummary run, Storage.RepositoryStats? repository, IReadOnlyList<BorgArchive>? archives = null) =>
+    /// <param name="job">The job it belongs to, with its next scheduled time (<see cref="JobOf"/>).</param>
+    public static RunReport? FromBackup(BackupRunSummary run, Storage.RepositoryStats? repository, IReadOnlyList<BorgArchive>? archives = null,
+        RunReportJob? job = null) =>
         run.Outcome == BackupOutcome.Skipped
             ? null
             : new RunReport(RunReportKind.Backup, Outcome(run.Outcome), run.Started, run.Duration)
@@ -240,6 +303,7 @@ public sealed class RunReports(string directory, PluginCatalog plugins, Reposito
                 Message = run.Message,
                 Archives = archives?.Count,
                 ArchiveList = archives is null ? null : ArchiveListOf(archives),
+                Job = job,
             };
 
     public static RunReport FromCheck(CheckRecord check) =>

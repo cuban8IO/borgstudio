@@ -253,6 +253,14 @@ public sealed class ServerClient(ServerHttp http, string url, string? token, str
     public Task StartMaintenanceAsync(Guid repositoryId, string kind, CancellationToken cancellationToken) =>
         SendAsync<object>(HttpMethod.Post, $"repositories/{repositoryId}/maintenance/runs", new { kind }, cancellationToken);
 
+    /// <summary>
+    /// The backup jobs of this computer for the repository, with their next scheduled time; the server notices when one is
+    /// overdue. Jobs left out are forgotten there.
+    /// </summary>
+    /// <exception cref="ServerException" />
+    public Task ReportJobsAsync(Guid repositoryId, object jobs, CancellationToken cancellationToken) =>
+        SendAsync<object>(HttpMethod.Put, $"repositories/{repositoryId}/jobs", jobs, cancellationToken);
+
     /// <exception cref="ServerException" />
     public Task ReportAsync(Guid repositoryId, object report, CancellationToken cancellationToken) =>
         SendAsync<object>(HttpMethod.Post, $"repositories/{repositoryId}/reports", report, cancellationToken);

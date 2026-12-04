@@ -11,7 +11,30 @@ public interface IRunReportReceiver
     /// <exception cref="RepositoryUnavailableException">Not now (service unreachable, no credentials yet): kept and tried again later.</exception>
     /// <exception cref="RunReportRejectedException">The service will never take this report (e.g. the repository is gone there): dropped.</exception>
     Task SendReportAsync(RunReportRequest request, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Whether the service tells the user about problems itself (failed and overdue backups, storage): BorgStudio then sends
+    /// no e-mail or webhook messages about them for the repository – only the desktop notification.
+    /// </summary>
+    bool NotifiesAboutProblems => false;
+
+    /// <summary>
+    /// Tells the service which backup jobs of this computer write into the repository, with their next scheduled time (all
+    /// of them: jobs it knew and that are not listed are gone). Sent when they change.
+    /// </summary>
+    /// <exception cref="RepositoryUnavailableException">Not now: tried again later.</exception>
+    /// <exception cref="RunReportRejectedException">The service will never take it (e.g. the repository is gone there).</exception>
+    Task SendJobsAsync(RunJobsRequest request, CancellationToken cancellationToken) => Task.CompletedTask;
 }
+
+/// <summary>The backup jobs of a repository to hand over.</summary>
+public sealed record RunJobsRequest(IReadOnlyDictionary<string, string> Values, IReadOnlyList<RunReportJob> Jobs);
+
+/// <summary>A backup job as a service watches it.</summary>
+/// <param name="Id">BorgStudio's id of the job.</param>
+/// <param name="NextRunAt">Its next scheduled time; <c>null</c>: started by hand only.</param>
+/// <param name="OverdueDays">Report it when it has not backed up for this many days; 0: never.</param>
+public sealed record RunReportJob(string Id, string Name, DateTimeOffset? NextRunAt, int OverdueDays);
 
 /// <summary>A report to deliver.</summary>
 /// <param name="Values">The repository's provider values (keyed by <see cref="ProviderField.Key"/>).</param>
@@ -97,6 +120,9 @@ public sealed record RunReport(RunReportKind Kind, RunReportOutcome Outcome, Dat
 
     /// <summary>All archives of the repository afterwards, newest first; <c>null</c> if BorgStudio did not list them.</summary>
     public IReadOnlyList<ReportedArchive>? ArchiveList { get; init; }
+
+    /// <summary>The backup job the run belongs to (backups), with its next scheduled time after this run.</summary>
+    public RunReportJob? Job { get; init; }
 }
 
 /// <summary>

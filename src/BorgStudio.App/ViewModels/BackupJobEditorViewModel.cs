@@ -261,6 +261,19 @@ public sealed partial class BackupJobEditorViewModel : ViewModelBase
     /// <summary>The repository's BorgStudio Server cleans up: the rule here goes to it (and nothing is pruned on this computer).</summary>
     public bool ServerCleansUp => _repository.MaintainedByServer;
 
+    /// <summary>The repository is on a BorgStudio Server: it notifies about failed and overdue backups itself.</summary>
+    public bool ServerNotifies => ServerNotificationsPage is not null;
+
+    private string? ServerNotificationsPage =>
+        _repository.ProviderId == Providers.Server.ServerProvider.ProviderId
+        && Providers.Server.ServerProvider.ServerOf(_repository.ProviderValues) is { } server
+            ? Providers.Server.ServerProvider.NotificationsPage(server)
+            : null;
+
+    [RelayCommand]
+    private Task OpenServerNotificationsAsync() =>
+        ServerNotificationsPage is { } page ? Dialogs.OpenUrlAsync(page) : Task.CompletedTask;
+
     public BackupJob? Result { get; private set; }
 
     public event EventHandler? CloseRequested;

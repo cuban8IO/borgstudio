@@ -37,6 +37,9 @@ public sealed class FakeBorgStudioServer : HttpMessageHandler
     /// <summary>The reports received (their JSON).</summary>
     public List<JsonObject> Reports { get; } = [];
 
+    /// <summary>Repository id → the backup jobs this computer reported last (their JSON).</summary>
+    public Dictionary<Guid, JsonArray> Jobs { get; } = [];
+
     /// <summary>Repository id → the prune rules by prefix (their JSON), as apps set them.</summary>
     public Dictionary<Guid, Dictionary<string, JsonObject>> PruneRules { get; } = [];
 
@@ -196,6 +199,9 @@ public sealed class FakeBorgStudioServer : HttpMessageHandler
                     if (kind == "archives" && body["archiveList"] is null)
                         return Error(HttpStatusCode.BadRequest, "invalid_request", "archiveList is missing.");
                     Reports.Add(body);
+                    return new HttpResponseMessage(HttpStatusCode.NoContent);
+                case [_, _, "jobs"] when request.Method == HttpMethod.Put:
+                    Jobs[id] = body!["jobs"]!.AsArray();
                     return new HttpResponseMessage(HttpStatusCode.NoContent);
             }
         }
