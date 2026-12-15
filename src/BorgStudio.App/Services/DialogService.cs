@@ -38,6 +38,9 @@ public sealed class DialogService(Window owner) : IDialogService
     public Task<bool> ConfirmAsync(string title, string message, string confirmText, string? cancelText = null) =>
         new MessageWindow(title, message, confirmText, cancelText ?? Strings.Cancel).ShowDialog<bool>(owner);
 
+    public Task<bool?> ChooseAsync(string title, string message, string firstText, string secondText) =>
+        new MessageWindow(title, message, firstText, Strings.Cancel, secondText).ShowDialog<bool?>(owner);
+
     public Task ShowMessageAsync(string title, string message, string? buttonText = null) =>
         new MessageWindow(title, message, buttonText ?? Strings.Ok, cancelText: null).ShowDialog<bool>(owner);
 

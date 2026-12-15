@@ -4079,4 +4079,40 @@ Only confirm it if the certificate was renewed on purpose (compare under Setting
   <data name="JobEditorServerNotifyOpen" xml:space="preserve">
     <value>Notifications on the server</value>
   </data>
+  <data name="MountWayTitle" xml:space="preserve">
+    <value>Mount</value>
+  </data>
+  <data name="MountWayMessage" xml:space="preserve">
+    <value>The BorgStudio Server reads this repository. Should it mount the archive and share it over the network (SMB), or should borg mount it on this computer?</value>
+  </data>
+  <data name="WayThroughServer" xml:space="preserve">
+    <value>Through the server</value>
+  </data>
+  <data name="WayWithBorg" xml:space="preserve">
+    <value>Locally with borg</value>
+  </data>
+  <data name="MountServerNoShares" xml:space="preserve">
+    <value>the server does not share mounts over SMB (Samba is not set up there).</value>
+  </data>
+  <data name="SmbPasswordTitle" xml:space="preserve">
+    <value>Password for the server's shares</value>
+  </data>
+  <data name="SmbPasswordNew" xml:space="preserve">
+    <value>Choose a password for the shares on {1} (user {0}), at least 8 characters. BorgStudio keeps it in the vault.</value>
+  </data>
+  <data name="SmbPasswordAsk" xml:space="preserve">
+    <value>Password for the shares on {1} (user {0}):</value>
+  </data>
+  <data name="SmbPasswordWrong" xml:space="preserve">
+    <value>Signing in failed: {0}</value>
+  </data>
+  <data name="RestoreWay" xml:space="preserve">
+    <value>Way</value>
+  </data>
+  <data name="RestoreWayServerHint" xml:space="preserve">
+    <value>The server reads the archive and sends the files – borg is not needed here.</value>
+  </data>
+  <data name="RestoreBorgUnavailable" xml:space="preserve">
+    <value>borg cannot get at the repository (login or passphrase missing).</value>
+  </data>
 </root>

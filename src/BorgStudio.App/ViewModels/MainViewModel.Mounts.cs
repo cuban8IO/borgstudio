@@ -34,7 +34,7 @@ public partial class MainViewModel
 
     /// <summary>Mounts the selected archive and opens it.</summary>
     [RelayCommand(CanExecute = nameof(CanMountArchive))]
-    private Task MountArchiveAsync() => MountTask = MountAsync(SelectedArchive!.Archive.Name);
+    private Task MountArchiveAsync() => MountTask = MountAsync(SelectedArchive!.Archive);
 
     /// <summary>Mounts the whole repository (one folder per archive) and opens it.</summary>
     [RelayCommand(CanExecute = nameof(CanMountRepository))]
@@ -46,20 +46,34 @@ public partial class MainViewModel
 
     private bool CanMount() =>
         !IsMounting && !IsBackupRunning && !IsWorking && SelectedRepository?.Location is not null
-        && Borg is { Support: BorgSupport.Supported };
+        && (HasBorg || ContentsThroughServer(SelectedRepository) is not null);
 
-    private async Task MountAsync(string? archive)
+    /// <param name="selected"><c>null</c>: the whole repository.</param>
+    private async Task MountAsync(BorgArchive? selected)
     {
         var item = SelectedRepository!;
-        if (await ConnectAsync(item) is not { } location)
-            return;
-
+        var archive = selected?.Name;
         var repositoryId = item.Config.Id;
         if (Mounts.FirstOrDefault(mount => mount.RepositoryId == repositoryId && mount.ArchiveName == archive) is { } mounted)
         {
             await _services.Dialogs.OpenFolderAsync(mounted.OpenPath);
             return;
         }
+
+        if (ContentsThroughServer(item) is { } reader)
+        {
+            switch (await MountThroughServerChosenAsync())
+            {
+                case null:
+                    return;
+                case true:
+                    await MountThroughServerAsync(item, reader, selected);
+                    return;
+            }
+        }
+
+        if (await ConnectAsync(item) is not { } location)
+            return;
 
         var borg = Borg!;
         ArchivesError = null;
@@ -173,7 +187,8 @@ public partial class MainViewModel
     /// </summary>
     private async Task<bool> ReleaseMountsAsync(Guid repositoryId, string repositoryName)
     {
-        var mounts = Mounts.Where(mount => mount.RepositoryId == repositoryId).ToList();
+        // A mount on the server does not lock the repository for borg here.
+        var mounts = Mounts.Where(mount => mount.RepositoryId == repositoryId && !mount.ThroughServer).ToList();
         if (mounts.Count == 0)
             return true;
         if (!await _services.Dialogs.ConfirmAsync(Strings.MountedBlocksTitle, BorgTexts.Format(Strings.MountedBlocksMessage, repositoryName),
@@ -250,6 +265,9 @@ public sealed partial class MountItemViewModel : ObservableObject
     public string? ArchiveName { get; }
 
     public BorgMount Mount { get; }
+
+    /// <summary>Mounted on the repository's server and shared from there (SMB), not by borg here.</summary>
+    public bool ThroughServer { get; init; }
 
     /// <summary>"dev_Test · Documents-host-2026-11-06" or "dev_Test · all archives".</summary>
     public string Title => ArchiveName is null

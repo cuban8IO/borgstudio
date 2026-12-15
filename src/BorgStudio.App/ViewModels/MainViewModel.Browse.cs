@@ -26,6 +26,11 @@ public partial class MainViewModel
     {
         var item = SelectedRepository!;
         var archive = SelectedArchive!;
+        if (ContentsThroughServer(item) is { } reader)
+        {
+            await OpenServerArchiveAsync(item, reader, archive);
+            return;
+        }
         if (await ConnectAsync(item) is not { } location)
             return;
 
@@ -65,20 +70,26 @@ public partial class MainViewModel
 
     private bool CanOpenArchive() =>
         SelectedArchive is not null && !IsBackupRunning && !IsWorking && SelectedRepository?.Location is not null
-        && Borg is { Support: BorgSupport.Supported };
+        && (HasBorg || ContentsThroughServer(SelectedRepository) is not null);
 
     /// <summary>Searches file names in all archives of the repository (tab "Archives").</summary>
     [RelayCommand(CanExecute = nameof(CanSearchArchives))]
     private async Task SearchArchivesAsync()
     {
         var item = SelectedRepository!;
-        if (await ConnectAsync(item) is not { } location)
-            return;
-        var access = await GetArchiveAccessAsync(item, location);
-        var source = NewContentsSource(item, location, access);
-        // Without the passphrase only archives read before can be searched.
-        if (access is null && !source.Archives.Any(source.IsCached))
-            return;
+        ArchiveContentsSource source;
+        if (ContentsThroughServer(item) is { } reader)
+            source = NewServerContentsSource(item, reader);
+        else
+        {
+            if (await ConnectAsync(item) is not { } location)
+                return;
+            var access = await GetArchiveAccessAsync(item, location);
+            source = NewContentsSource(item, location, access);
+            // Without the passphrase only archives read before can be searched.
+            if (access is null && !source.Archives.Any(source.IsCached))
+                return;
+        }
         var search = new ArchiveSearchViewModel(source);
         using (Tasks.Track(WindowTask(search.Title, null, search.Progress, search)))
             await _services.Dialogs.ShowArchiveSearchAsync(search);
@@ -86,7 +97,7 @@ public partial class MainViewModel
 
     private bool CanSearchArchives() =>
         Archives.Count > 0 && !IsBackupRunning && !IsWorking && SelectedRepository?.Location is not null
-        && Borg is { Support: BorgSupport.Supported };
+        && (HasBorg || ContentsThroughServer(SelectedRepository) is not null);
 
     /// <summary>The archives in the tab and how to get at their contents: the cache, or borg (with login and passphrase).</summary>
     private ArchiveContentsSource NewContentsSource(RepositoryItemViewModel item, RepositoryLocation location,

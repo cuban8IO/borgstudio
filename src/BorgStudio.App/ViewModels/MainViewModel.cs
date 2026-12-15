@@ -52,6 +52,9 @@ public sealed record AppServices(
     /// <summary>Whether a repository's server cleans up and checks it instead of BorgStudio (BorgStudio Server).</summary>
     public RepositoryMaintainers Maintainers { get; init; } = new(Plugins, RepositoryStore);
 
+    /// <summary>Signs in to the SMB shares of a server's mounts.</summary>
+    public ISmbShares Smb { get; init; } = new SmbShares();
+
     /// <summary>The BorgStudio Server provider – it knows the paired servers; <c>null</c> where it is not registered.</summary>
     public ServerProvider? Server => Plugins.FindRepositoryProvider(ServerProvider.ProviderId) as ServerProvider;
 
@@ -215,6 +218,7 @@ public partial class MainViewModel : ViewModelBase
     internal sealed class NoDialogs : IDialogService
     {
         public Task<bool> ConfirmAsync(string title, string message, string confirmText, string? cancelText = null) => Task.FromResult(false);
+        public Task<bool?> ChooseAsync(string title, string message, string firstText, string secondText) => Task.FromResult<bool?>(null);
         public Task ShowMessageAsync(string title, string message, string? buttonText = null) => Task.CompletedTask;
         public Task<string?> AskPassphraseAsync(string repositoryName) => Task.FromResult<string?>(null);
         public Task<string?> AskPinAsync(string? error = null) => Task.FromResult<string?>(null);

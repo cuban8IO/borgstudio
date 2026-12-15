@@ -10,6 +10,8 @@ internal static class BorgTexts
 {
     public static string Describe(BorgError error)
     {
+        if (error is { Kind: BorgErrorKind.Refused, Message: { Length: > 0 } reason })
+            return reason;
         var text = error.Kind switch
         {
             BorgErrorKind.PassphraseWrong => Strings.BorgErrorPassphraseWrong,
